@@ -594,3 +594,15 @@ input:-webkit-autofill:focus {
   }
   .auth-particles, .auth-side-scan { display: none; }
 }
+
+.link-ayuda-whatsapp {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 12px;
+  font-size: 13px;
+  color: #25d366;
+  text-decoration: none;
+}
+.link-ayuda-whatsapp:hover { text-decoration: underline; }

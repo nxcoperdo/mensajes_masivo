@@ -285,15 +285,16 @@ app.get('/oauth/callback', (req, res) => {
 
 // ==================== CONFIG ====================
 
+// Línea única de WhatsApp de ventas y soporte: todos los botones "Escríbenos",
+// "Recargar", "Contratar plan", etc. apuntan acá (wa.me). Se puede cambiar
+// con CONTACTO_WHATSAPP en el .env sin tocar código.
+const CONTACTO_WHATSAPP = normalizePhone(process.env.CONTACTO_WHATSAPP || '573123736062');
+
 app.get('/api/config', (req, res) => {
   const cliente = clienteActual(req);
 
-  // Teléfono público al que apunta el botón "Número personalizado" de la
-  // pestaña Plantillas (wa.me) — el del admin, tal cual lo cargó en
-  // Facturación > telefono_contacto. No es una credencial, es el número al
-  // que cualquier cliente le puede escribir por WhatsApp.
-  const admin = db.prepare('SELECT telefono_contacto FROM clientes WHERE es_admin = 1 LIMIT 1').get();
-  const contactoWhatsapp = admin?.telefono_contacto ? normalizePhone(admin.telefono_contacto) : null;
+  // Línea pública de ventas/soporte para todos los botones wa.me del panel.
+  const contactoWhatsapp = CONTACTO_WHATSAPP;
 
   // Para un cliente independiente (no admin), la pestaña Webhook no le
   // muestra la gestión completa de números (esa es del admin, que asigna
@@ -1657,8 +1658,7 @@ app.put('/api/admin/configuracion-creditos', (req, res) => {
  * teléfono de contacto público (mismo que expone /api/config).
  */
 app.get('/api/planes-publico', (req, res) => {
-  const admin = db.prepare('SELECT telefono_contacto FROM clientes WHERE es_admin = 1 LIMIT 1').get();
-  const contactoWhatsapp = admin?.telefono_contacto ? normalizePhone(admin.telefono_contacto) : null;
+  const contactoWhatsapp = CONTACTO_WHATSAPP;
   res.json({ planes: obtenerPlanesCatalogo(), ivaPorcentaje: IVA_PORCENTAJE, contactoWhatsapp });
 });
 

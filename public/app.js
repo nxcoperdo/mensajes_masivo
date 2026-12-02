@@ -11,7 +11,23 @@ let esClienteAdmin = false; // seteado en cargarConfig() — gatea la gestión d
 let misCreditos = null; // { creditos, costos: {MARKETING,UTILITY,AUTHENTICATION}, movimientos } — null si no aplica (admin o cliente con plan)
 let misPlan = null; // { plan, mediosDisponibles, mediosLibres, contactosQueEntran: {MARKETING,UTILITY,AUTHENTICATION} } — null si no aplica
 let planesAdminCache = []; // catálogo de planes, para el panel admin
-let contactoWhatsappAdmin = null; // seteado en cargarConfig() — para el botón "Recargar" del modal de cuota
+// Línea única de ventas/soporte (+57 312 3736062). El server la manda en
+// /api/config; esto es solo el respaldo si la config todavía no cargó.
+const CONTACTO_WHATSAPP_RESPALDO = '573123736062';
+let contactoWhatsappAdmin = CONTACTO_WHATSAPP_RESPALDO; // seteado en cargarConfig() — todos los botones wa.me
+let clienteConfig = null; // { email, nombre_negocio, ... } de /api/config — para firmar los mensajes de WhatsApp
+
+/** Agrega al mensaje quién escribe (negocio y correo), si ya sabemos. */
+function firmaCliente() {
+  if (!clienteConfig) return '';
+  const partes = [clienteConfig.nombre_negocio, clienteConfig.email].filter(Boolean);
+  return partes.length ? `\n\nMi cuenta: ${partes.join(' · ')}` : '';
+}
+
+/** Link wa.me a la línea de ventas/soporte con el mensaje ya escrito (más la firma del cliente). */
+function linkWhatsapp(texto) {
+  return `https://wa.me/${contactoWhatsappAdmin}?text=${encodeURIComponent(texto + firmaCliente())}`;
+}
 let refrescoSaldoProgramado = null;
 
 // ==================== SESIÓN ====================
@@ -114,8 +130,9 @@ async function cargarConfig() {
     const data = await res.json();
 
     datosFacebookApp = { appId: data.facebookAppId, configId: data.facebookEmbeddedConfigId };
-    configurarBotonNumeroPersonalizado(data.contactoWhatsapp);
-    contactoWhatsappAdmin = data.contactoWhatsapp;
+    contactoWhatsappAdmin = data.contactoWhatsapp || CONTACTO_WHATSAPP_RESPALDO;
+    clienteConfig = data.cliente;
+    configurarBotonNumeroPersonalizado();
     esClienteAdmin = Boolean(data.cliente.es_admin);
 
     // El plan (y los créditos) no dependen de tener un número conectado —
@@ -129,6 +146,7 @@ async function cargarConfig() {
       // ofrecemos la landing de planes (/planes.html) para que elija uno.
       const sinNadaConQueEnviar = !misPlan?.aplica && (!misCreditos?.aplica || misCreditos.creditos <= 0);
       document.getElementById('cardVerPlanes').classList.toggle('hidden', !sinNadaConQueEnviar);
+      document.getElementById('linkActivarPlan').href = linkWhatsapp('Hola, quiero activar un plan de Daemon Leads para empezar a enviar campañas. ¿Qué plan me recomiendas?');
       iniciarGuia(data.cliente.estado === 'conectado');
     }
 
@@ -164,7 +182,9 @@ async function cargarConfig() {
       // admin desde Empresas > Empresas independientes) — solo ve, de
       // forma informativa, cuál le quedó asignado.
       document.getElementById('cardNumeroAsignado').classList.remove('hidden');
-      document.getElementById('miNumeroValor').textContent = data.miNumero?.etiqueta || data.miNumero?.phone_number_id || 'Sin asignar';
+      const numeroActual = data.miNumero?.etiqueta || data.miNumero?.phone_number_id || 'Sin asignar';
+      document.getElementById('miNumeroValor').textContent = numeroActual;
+      document.getElementById('linkCambiarNumero').href = linkWhatsapp(`Hola, quiero cambiar el número de WhatsApp asignado a mi cuenta (actual: ${numeroActual}).`);
     }
 
     if (data.whatsappConfigured) {
@@ -2128,6 +2148,7 @@ document.getElementById('btnEnviarCampana').addEventListener('click', async () =
       mostrarModalCuota({
         disponibles,
         categoria: categoriaCampana,
+        solicitados: idsEnviables.length,
         onEnviarParcial: () => continuarEnvioCampana(idsEnviables.slice(0, disponibles), { template_nombre, idioma, individual, fechaProgramada, flowBoton, flowActionData, categoriaCampana }),
       });
       return;
@@ -2147,7 +2168,7 @@ document.getElementById('btnEnviarCampana').addEventListener('click', async () =
 });
 
 /** Muestra el modal de "cuota insuficiente" con las opciones Recargar / Enviar mensajes / Cancelar. */
-function mostrarModalCuota({ disponibles, categoria, onEnviarParcial }) {
+function mostrarModalCuota({ disponibles, categoria, solicitados, onEnviarParcial }) {
   const modal = document.getElementById('modalCuotaPlan');
   document.getElementById('modalCuotaPlanTexto').textContent =
     `Te quedan ${disponibles} mensaje(s) disponibles este mes en tu plan. Puedes recargar tu plan o enviar solo a esos ${disponibles} contactos.`;
@@ -2157,9 +2178,10 @@ function mostrarModalCuota({ disponibles, categoria, onEnviarParcial }) {
   btnEnviar.classList.toggle('hidden', disponibles <= 0);
 
   const linkRecargar = document.getElementById('modalCuotaPlanRecargar');
-  const mensaje = encodeURIComponent(`Hola, quiero recargar/ampliar mi plan de mensajes${misPlan?.plan ? ` (${misPlan.plan.nombre})` : ''}.`);
-  linkRecargar.classList.toggle('hidden', !contactoWhatsappAdmin);
-  linkRecargar.href = contactoWhatsappAdmin ? `https://wa.me/${contactoWhatsappAdmin}?text=${mensaje}` : '#';
+  linkRecargar.href = linkWhatsapp(
+    `Hola, quiero recargar/ampliar mi plan de mensajes${misPlan?.plan ? ` ${misPlan.plan.nombre}` : ''}. ` +
+    `Intento enviar una campaña${solicitados ? ` a ${solicitados} contactos` : ''} y solo me quedan ${disponibles} mensajes este mes.`,
+  );
 
   modal.classList.remove('hidden');
   const cerrar = () => modal.classList.add('hidden');
@@ -2214,6 +2236,7 @@ async function continuarEnvioCampana(contacto_ids, { template_nombre, idioma, in
         mostrarModalCuota({
           disponibles: data.contactosDisponibles || 0,
           categoria: categoriaCampana,
+          solicitados: contacto_ids.length,
           onEnviarParcial: () => continuarEnvioCampana(contacto_ids.slice(0, data.contactosDisponibles || 0), { template_nombre, idioma, individual, fechaProgramada, flowBoton, flowActionData, categoriaCampana }),
         });
         return;
@@ -2411,11 +2434,10 @@ async function cargarMiPlan() {
   // pedir que le renueven/amplíen el plan (no hay pasarela de pagos
   // todavía, es 100% manual por el admin).
   const btnRestaurar = document.getElementById('btnRestaurarPlan');
-  btnRestaurar.classList.toggle('hidden', disponibles > 0 || !contactoWhatsappAdmin);
-  if (contactoWhatsappAdmin) {
-    const mensaje = encodeURIComponent(`Hola, ya usé todos los mensajes de mi plan ${misPlan.plan.nombre} este mes — quiero restaurarlo/ampliarlo.`);
-    btnRestaurar.href = `https://wa.me/${contactoWhatsappAdmin}?text=${mensaje}`;
-  }
+  btnRestaurar.classList.toggle('hidden', disponibles > 0);
+  btnRestaurar.href = linkWhatsapp(
+    `Hola, ya usé los ${misPlan.plan.mensajes_mes} mensajes de mi plan ${misPlan.plan.nombre} este mes y quiero restaurarlo o ampliarlo.`,
+  );
   actualizarChipSaldo();
 }
 
@@ -3596,19 +3618,33 @@ let botonesPlantilla = []; // [{ tipo: 'QUICK_REPLY'|'URL'|'PHONE_NUMBER', texto
 let numerosAdminCache = []; // números del admin, para el selector de "Solicitudes"
 
 /** Arma el botón "Escribirnos por WhatsApp" de la tarjeta de número personalizado. */
-function configurarBotonNumeroPersonalizado(contactoWhatsapp) {
-  const link = document.getElementById('linkNumeroPersonalizado');
-  const sinContacto = document.getElementById('sinContactoWhatsapp');
-  if (!contactoWhatsapp) {
-    link.classList.add('hidden');
-    sinContacto.classList.remove('hidden');
-    return;
-  }
-  const mensaje = encodeURIComponent('Hola! Quiero un número de WhatsApp personalizado (con perfil de WhatsApp Business propio) para mis plantillas.');
-  link.href = `https://wa.me/${contactoWhatsapp}?text=${mensaje}`;
-  link.classList.remove('hidden');
-  sinContacto.classList.add('hidden');
+function configurarBotonNumeroPersonalizado() {
+  document.getElementById('linkNumeroPersonalizado').href = linkWhatsapp(
+    'Hola, quiero un número de WhatsApp personalizado (línea exclusiva con perfil de WhatsApp Business propio) para mi negocio. ¿Cómo es el proceso y cuánto cuesta?',
+  );
 }
+
+/**
+ * Botón flotante de soporte: el mensaje dice en qué pestaña está el cliente
+ * cuando hace clic (se arma en ese momento, no al cargar).
+ */
+function prepararBotonSoporte() {
+  const btn = document.getElementById('btnSoporteWhatsapp');
+  if (!btn) return;
+  const actualizar = () => {
+    const tab = document.querySelector('.tab-btn.active');
+    const seccion = tab?.textContent.trim().replace(/\s+\d+$/, '').trim();
+    btn.href = linkWhatsapp(seccion
+      ? `Hola, necesito ayuda con la sección "${seccion}" de Daemon Leads.`
+      : 'Hola, necesito ayuda con Daemon Leads.');
+  };
+  actualizar();
+  // pointerdown/focus: el href ya está actualizado antes de que el navegador siga el link.
+  btn.addEventListener('pointerdown', actualizar);
+  btn.addEventListener('focus', actualizar);
+  btn.addEventListener('click', actualizar);
+}
+prepararBotonSoporte();
 
 const ETIQUETAS_ESTADO_PLANTILLA = {
   pendiente: 'Pendiente',
