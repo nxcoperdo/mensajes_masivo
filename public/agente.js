@@ -33,6 +33,8 @@
     $('agPlantillaReenvio').value = cfg.plantilla_reenvio || '';
     $('agIdioma').value = cfg.idioma || '';
     $('agCrtUrl').value = cfg.crt_url || '';
+    $('agPlantillaDaemon').value = cfg.plantilla_daemon || '';
+    $('agDaemonUrl').value = cfg.daemon_url || '';
     $('agOwner').value = cfg.owner_phone || '';
     $('agTgChat').value = cfg.telegram_chat_id || '';
     $('agIva').value = cfg.nota_iva || '';
@@ -64,6 +66,8 @@
       plantilla_reenvio: $('agPlantillaReenvio').value,
       idioma: $('agIdioma').value,
       crt_url: $('agCrtUrl').value,
+      plantilla_daemon: $('agPlantillaDaemon').value,
+      daemon_url: $('agDaemonUrl').value,
       owner_phone: $('agOwner').value,
       telegram_chat_id: $('agTgChat').value,
       nota_iva: $('agIva').value,
@@ -156,11 +160,11 @@
 
     const contactar = (prueba) => seguro(async () => {
       if (!prueba && !confirm('¿Enviar la plantilla de presentación a los prospectos? Esto escribe a negocios reales.')) return;
-      const r = await api('/contactar', { method: 'POST', body: { nicho: $('agNichoContactar').value, limite: $('agLimiteContactar').value || undefined, prueba } });
+      const r = await api('/contactar', { method: 'POST', body: { producto: $('agProductoContactar').value, nicho: $('agNichoContactar').value, limite: $('agLimiteContactar').value || undefined, prueba } });
       const box = $('agProspResultado');
       box.classList.remove('hidden');
       box.textContent = prueba
-        ? `Prueba: escribiría a ${r.a_contactar.length} (quedan ${r.restante_hoy} hoy):\n` + r.a_contactar.map((x) => `${x.puntaje} · ${x.nombre} · ${x.telefono}`).join('\n')
+        ? `Prueba (${r.producto}, plantilla ${r.plantilla}): escribiría a ${r.a_contactar.length} (quedan ${r.restante_hoy} hoy):\n` + r.a_contactar.map((x) => `${x.puntaje} · ${x.nombre} · ${x.telefono}`).join('\n')
         : `Enviados: ${r.enviados}. Errores: ${r.errores.length}. Quedan hoy: ${r.restante_hoy}.` + r.errores.map((x) => `\n${x.telefono}: ${x.error}`).join('');
       box.style.whiteSpace = 'pre-wrap';
       await refrescar();

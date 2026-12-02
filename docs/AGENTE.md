@@ -56,6 +56,30 @@ Los mensajes también se registran en `mensajes` para verlos en la pestaña Webh
 
 ## 3. Comportamiento del agente (reglas importantes)
 
+### Asistente general de la línea (desde dic-2026)
+La línea es de Code Repair Tech y le escribe cualquiera, así que el agente hace recepción, ventas, atención y soporte
+de primer nivel para **tres productos** (todo en `agente/knowledge.js`, un solo prompt):
+- **Web/software a la medida** (precios "desde", portafolio, cuotas).
+- **Daemon Leads** (mensajería masiva, `masivowa.duckdns.org`): qué es, planes reales de `planes_mensuales`
+  (Básico 600 msj $72.000 … sin IVA), recarga por mensaje, reglas de Meta, soporte básico (plantillas rechazadas,
+  mensajes fallidos).
+- **Golazo** (app de canchas, `golazo-app.duckdns.org`): reglas de reservas (24 h cancelación gratis, último momento
+  <8 h = anticipo 30 % sin cancelación, 30 min para subir comprobante, devoluciones las hace el dueño), mensualidad
+  de dueños $100.000/30 días, soporte básico.
+- Si no se sabe el producto, pregunta UNA vez. `guardar_datos` guarda `producto` (web|daemon|golazo|otro) y
+  `tipo_consulta` (venta|soporte|atencion).
+- **`escalar_soporte`** (herramienta nueva): soporte/atención que necesita revisar una cuenta, pago, reserva o activación,
+  quejas, reembolsos. Pone el chat en modo humano y manda 🛠️/🚨 SOPORTE a Telegram con los datos recogidos.
+  Ventas listas → `pasar_a_nicolas` (🔥, ahora con el producto en la alerta).
+- La red `SENAL_CIERRE` NO aplica a soporte/atención ni a Golazo ("cómo pago", "cuota" ahí no son una compra).
+- La detección de respuestas automáticas solo aplica a contactos a los que escribimos primero (`primer_contacto`);
+  quien escribe por su cuenta siempre se atiende.
+- Si Claude escribe antes y después de una herramienta, `elegirTexto()` (claude.js) manda UNA sola versión
+  (la más completa, o la despedida si hubo traspaso), nunca partida ni repetida.
+- Campañas por producto: `contactarProspectos(..., { producto: 'daemon' })` usa `plantilla_daemon` y marca el
+  contacto con `producto = 'daemon'` (el botón "Sí, me interesa" dispara la intro de Daemon Leads). El reenvío
+  automático solo aplica a `producto = 'web'`.
+
 - **"Sí, cuéntame"** (primer toque del botón): mensaje fijo corto con el enlace de `crt_url` y una pregunta;
   después sigue Claude.
 - **Cuotas / cierre:** si el cliente no puede pagar todo, pide cotización, quiere empezar, pide llamada…, el agente

@@ -65,8 +65,19 @@ try { db.exec("ALTER TABLE agente_programados ADD COLUMN tipo TEXT NOT NULL DEFA
 try { db.exec('ALTER TABLE agente_contactos ADD COLUMN sitio_web TEXT'); } catch { /* ya existe */ }
 try { db.exec('ALTER TABLE agente_config ADD COLUMN plantilla_reenvio TEXT'); } catch { /* ya existe */ }
 try { db.exec('ALTER TABLE agente_contactos ADD COLUMN reenviado INTEGER NOT NULL DEFAULT 0'); } catch { /* ya existe */ }
+// Producto que se le ofrece al contacto: 'web' (páginas/software de Code Repair Tech) o 'daemon' (Daemon Leads, mensajería masiva).
+try { db.exec("ALTER TABLE agente_contactos ADD COLUMN producto TEXT NOT NULL DEFAULT 'web'"); } catch { /* ya existe */ }
+try { db.exec("ALTER TABLE agente_programados ADD COLUMN producto TEXT NOT NULL DEFAULT 'web'"); } catch { /* ya existe */ }
+try { db.exec('ALTER TABLE agente_config ADD COLUMN plantilla_daemon TEXT'); } catch { /* ya existe */ }
+try { db.exec('ALTER TABLE agente_config ADD COLUMN daemon_url TEXT'); } catch { /* ya existe */ }
 
-const CAMPOS_CONTACTO = ['nombre', 'negocio', 'ciudad', 'necesidad', 'presupuesto', 'urgencia', 'estado', 'modo', 'resumen'];
+try { db.exec('ALTER TABLE agente_contactos ADD COLUMN tipo_consulta TEXT'); } catch { /* ya existe */ }
+
+const normProducto = (p) => (p === 'daemon' ? 'daemon' : 'web');
+const PRODUCTOS_VALIDOS = ['web', 'daemon', 'golazo', 'otro'];
+const NOMBRE_PRODUCTO = { web: 'Web/software', daemon: 'Daemon Leads', golazo: 'Golazo', otro: 'Otro' };
+
+const CAMPOS_CONTACTO = ['nombre', 'negocio', 'ciudad', 'necesidad', 'presupuesto', 'urgencia', 'estado', 'modo', 'resumen', 'producto', 'tipo_consulta'];
 
 export function emailDuenoAgente() {
   return (process.env.AGENTE_EMAIL || 'nicolasperdomoliz@gmail.com').trim().toLowerCase();
@@ -168,9 +179,33 @@ export async function avisar(clienteId, cfg, texto) {
 async function ejecutarHerramienta(clienteId, cfg, tel, nombre, input) {
   const contacto = getContacto(clienteId, tel);
   switch (nombre) {
-    case 'guardar_datos':
-      actualizarContacto(clienteId, tel, input);
+    case 'guardar_datos': {
+      const datos = { ...input };
+      if (datos.producto && !PRODUCTOS_VALIDOS.includes(datos.producto)) delete datos.producto;
+      if (datos.tipo_consulta && !['venta', 'soporte', 'atencion'].includes(datos.tipo_consulta)) delete datos.tipo_consulta;
+      actualizarContacto(clienteId, tel, datos);
       return 'Guardado.';
+    }
+    case 'escalar_soporte': {
+      const prod = PRODUCTOS_VALIDOS.includes(input.producto) ? input.producto : contacto?.producto || 'otro';
+      actualizarContacto(clienteId, tel, {
+        modo: 'humano',
+        producto: prod,
+        tipo_consulta: contacto?.tipo_consulta === 'atencion' ? 'atencion' : 'soporte',
+        resumen: `${contacto?.resumen ? contacto.resumen + ' | ' : ''}Soporte: ${input.problema}`,
+      });
+      const c = getContacto(clienteId, tel);
+      await avisar(clienteId, cfg, [
+        `${input.urgente ? '🚨 SOPORTE URGENTE' : '🛠️ SOPORTE'} · ${NOMBRE_PRODUCTO[prod] || prod}`,
+        `👤 ${c.nombre || 'Sin nombre'}${c.negocio ? ` — ${c.negocio}` : ''}`,
+        `📞 https://wa.me/${tel}`,
+        `❓ ${input.problema}`,
+        input.datos ? `📋 ${input.datos}` : '',
+        '',
+        'El agente ya se calló en este chat. Respóndele desde el panel (pestaña Agente) para que salga por esta misma línea, y luego "Devolver al agente".',
+      ].filter(Boolean).join('\n'));
+      return 'Listo, el equipo fue notificado. Despídete en 1-2 líneas: el equipo revisa su caso y le escribe por este mismo chat lo antes posible (sin prometer hora exacta).';
+    }
     case 'pasar_a_nicolas': {
       actualizarContacto(clienteId, tel, { estado: 'caliente', modo: 'humano', resumen: input.resumen });
       const c = getContacto(clienteId, tel);
@@ -178,6 +213,7 @@ async function ejecutarHerramienta(clienteId, cfg, tel, nombre, input) {
         '🔥 CLIENTE LISTO PARA CERRAR',
         `👤 ${c.nombre || 'Sin nombre'} — ${c.negocio || 'negocio sin definir'}${c.ciudad ? ` (${c.ciudad})` : ''}`,
         `📞 https://wa.me/${tel}`,
+        `🧩 Producto: ${NOMBRE_PRODUCTO[c.producto] || c.producto || 'sin definir'}`,
         `🎯 Motivo: ${input.motivo}`,
         `📝 ${input.resumen}`,
         input.propuesta_sugerida ? `💡 Sugerencia: ${input.propuesta_sugerida}` : '',
@@ -206,7 +242,7 @@ const AUTO_SUAVE = /gracias por (comunicarte|contactarnos|escribir|tu mensaje|tu
 
 // Un rechazo humano ("no estamos interesados") NUNCA se confunde con una respuesta automática: el agente lo registra y cierra amablemente.
 const RECHAZO = /no (estamos|estoy) interesad[oa]s?|no (nos|me) interesa|no,? gracias|no (deseo|queremos|necesitamos)|no (nos )?(escriban|molesten)|dejen de escribir/i;
-const SI_CUENTAME = /^\s*s[ií]\s*,?\s*cu[eé]ntame/i;
+const SI_CUENTAME = /^\s*s[ií]\s*,?\s*(cu[eé]ntame|me interesa)/i;
 
 /** segundos = tiempo desde nuestro envío; los saludos "suaves" solo cuentan si llegan casi al instante. */
 export function esRespuestaAutomatica(texto, segundos = Infinity) {
@@ -223,7 +259,9 @@ async function manejarEntrante(clienteId, cfg, tel, texto, nombrePerfil) {
   let c = getContacto(clienteId, tel);
   const segundos = c.primer_contacto ? (Date.now() - Date.parse(String(c.primer_contacto).replace(' ', 'T') + 'Z')) / 1000 : Infinity;
   const hayConversacionReal = db.prepare("SELECT 1 FROM agente_chat WHERE cliente_id = ? AND telefono = ? AND rol = 'user' LIMIT 1").get(clienteId, tel);
-  if (!hayConversacionReal && c.modo === 'agente' && !RECHAZO.test(texto) && esRespuestaAutomatica(texto, segundos)) {
+  // Solo aplica a negocios a los que NOSOTROS escribimos primero (campañas): quien escribe por su cuenta
+  // a la línea (clientes de Golazo, Daemon Leads, soporte) es una persona y siempre se atiende.
+  if (c.primer_contacto && !hayConversacionReal && c.modo === 'agente' && !RECHAZO.test(texto) && esRespuestaAutomatica(texto, segundos)) {
     addChat(clienteId, tel, 'auto', texto);
     return; // sigue en 'contactado': entra al reenvío del lunes si nadie responde de verdad
   }
@@ -242,12 +280,20 @@ async function manejarEntrante(clienteId, cfg, tel, texto, nombrePerfil) {
   if (c.estado === 'perdido' && texto.length < 40) return; // ya dijo que no: un "gracias" o un emoji no se contesta
 
   // Primer toque de "Sí, cuéntame": presentación fija y corta con el enlace; luego Claude sigue desarrollando la venta con ese mensaje ya en el historial.
-  if ((c.estado === 'contactado' || c.estado === 'nuevo') && /^\s*s[ií]\s*,?\s*cu[eé]ntame/i.test(texto)) {
-    const intro = [
-      `¡Genial${primerNombre(c) ? `, ${primerNombre(c)}` : ''}! 👋 Soy el asistente de *Code Repair Tech*, de parte de Nicolás Perdomo.`,
-      cfg.crt_url ? `Aquí puedes ver lo que hacemos: ${cfg.crt_url}` : '',
-      'Cuéntame, ¿qué tipo de negocio tienes y qué te gustaría mejorar?',
-    ].filter(Boolean).join('\n\n');
+  if ((c.estado === 'contactado' || c.estado === 'nuevo') && SI_CUENTAME.test(texto)) {
+    const saludo = `¡Genial${primerNombre(c) ? `, ${primerNombre(c)}` : ''}! 👋`;
+    const intro = (c.producto === 'daemon'
+      ? [
+          `${saludo} Soy el asistente de *Daemon Leads*, la plataforma de mensajería masiva por WhatsApp de Code Repair Tech (Nicolás Perdomo).`,
+          'Con ella le envían sus planes, promociones y temporadas a cientos de clientes a la vez, con el nombre de cada uno, desde su propio número y con la API oficial de WhatsApp.',
+          cfg.daemon_url ? `Planes y precios: ${cfg.daemon_url}` : '',
+          '¿Hoy cómo les avisan a sus clientes cuando sacan un plan o una promoción nueva?',
+        ]
+      : [
+          `${saludo} Soy el asistente de *Code Repair Tech*, de parte de Nicolás Perdomo.`,
+          cfg.crt_url ? `Aquí puedes ver lo que hacemos: ${cfg.crt_url}` : '',
+          'Cuéntame, ¿qué tipo de negocio tienes y qué te gustaría mejorar?',
+        ]).filter(Boolean).join('\n\n');
     await enviarTexto(clienteId, cfg, tel, intro);
     addChat(clienteId, tel, 'assistant', intro);
     return;
@@ -318,10 +364,13 @@ async function responderConClaude(clienteId, cfg, tel) {
   const nombre = primerNombre(c);
 
   // Red de seguridad: señal de cierre y Claude no pasó el cliente.
-  if (!yaPasado && textoCliente.length < 300 && !esRespuestaAutomatica(textoCliente, 0) && SENAL_CIERRE.test(textoCliente)) {
+  // No aplica a soporte/atención ni a Golazo: ahí "cómo pago", "cuota" o "llámenme" no son una compra.
+  const esVenta = c?.tipo_consulta !== 'soporte' && c?.tipo_consulta !== 'atencion' && c?.producto !== 'golazo';
+  if (!yaPasado && esVenta && textoCliente.length < 300 && !esRespuestaAutomatica(textoCliente, 0) && SENAL_CIERRE.test(textoCliente)) {
     await pasarPorRegla(clienteId, cfg, tel, `Señal de compra detectada: "${textoCliente.slice(0, 150)}"`);
-    await enviarYRegistrar(clienteId, cfg, tel,
-      `Perfecto${nombre ? `, ${nombre}` : ''} 🙌 Nicolás te escribe o te llama en breve desde su WhatsApp personal para acordar los detalles y arrancar (si lo necesitas, se puede pagar en cuotas).`);
+    await enviarYRegistrar(clienteId, cfg, tel, c?.producto === 'daemon'
+      ? `Perfecto${nombre ? `, ${nombre}` : ''} 🙌 Nicolás te escribe o te llama en breve desde su WhatsApp personal para dejarte Daemon Leads funcionando.`
+      : `Perfecto${nombre ? `, ${nombre}` : ''} 🙌 Nicolás te escribe o te llama en breve desde su WhatsApp personal para acordar los detalles y arrancar (si lo necesitas, se puede pagar en cuotas).`);
     return 'cierre-por-regla';
   }
 
@@ -385,7 +434,7 @@ async function ejecutarProgramados() {
       if (!cfg.activo) throw new Error('El agente está apagado');
       const r = p.tipo === 'reenvio'
         ? await reenviarSinRespuesta(p.cliente_id, cfg, { limite: p.cantidad })
-        : await contactarProspectos(p.cliente_id, cfg, { nicho: p.nicho, ciudad: p.ciudad, limite: p.cantidad, prueba: false });
+        : await contactarProspectos(p.cliente_id, cfg, { nicho: p.nicho, ciudad: p.ciudad, limite: p.cantidad, prueba: false, producto: p.producto });
       db.prepare("UPDATE agente_programados SET estado = 'hecho', resultado = ? WHERE id = ?").run(JSON.stringify(r), p.id);
       const detalle = r.errores.slice(0, 5).map((e) => e.telefono + ': ' + e.error).join(' | ');
       await avisar(p.cliente_id, cfg, '📤 Envío programado terminado: ' + r.enviados + ' presentaciones enviadas, ' + r.errores.length + ' errores.' + (detalle ? ' ' + detalle : ''));
@@ -521,7 +570,7 @@ async function reenviarSinRespuesta(clienteId, cfg, { limite }) {
     SELECT c.*, (SELECT MAX(CASE m.estado WHEN 'leido' THEN 3 WHEN 'entregado' THEN 2 ELSE 1 END)
                  FROM mensajes m WHERE m.cliente_id = c.cliente_id AND m.telefono = c.telefono AND m.direccion = 'saliente' AND m.tipo = 'plantilla') AS prioridad
     FROM agente_contactos c
-    WHERE c.cliente_id = ? AND c.estado = 'contactado' AND c.modo = 'agente' AND c.reenviado = 0
+    WHERE c.cliente_id = ? AND c.estado = 'contactado' AND c.modo = 'agente' AND c.reenviado = 0 AND c.producto = 'web'
       AND c.primer_contacto IS NOT NULL AND c.primer_contacto > datetime('now', '-4 days')
       AND NOT EXISTS (SELECT 1 FROM mensajes m WHERE m.cliente_id = c.cliente_id AND m.telefono = c.telefono AND m.direccion = 'saliente' AND m.tipo = 'plantilla' AND m.estado = 'fallido')
     ORDER BY prioridad DESC, c.id LIMIT ?`)
@@ -546,7 +595,10 @@ function contactadosHoy(clienteId) {
   return db.prepare("SELECT COUNT(*) n FROM agente_contactos WHERE cliente_id = ? AND date(primer_contacto, '-5 hours') = date('now', '-5 hours')").get(clienteId).n;
 }
 
-async function contactarProspectos(clienteId, cfg, { nicho, ciudad, limite, prueba }) {
+async function contactarProspectos(clienteId, cfg, { nicho, ciudad, limite, prueba, producto }) {
+  producto = normProducto(producto);
+  const plantilla = ((producto === 'daemon' ? cfg.plantilla_daemon : cfg.plantilla) || '').trim();
+  if (!plantilla) throw new Error(producto === 'daemon' ? 'Falta la plantilla de Daemon Leads (pestaña Agente)' : 'Falta la plantilla de presentación');
   const restante = Math.max(0, cfg.limite_diario - contactadosHoy(clienteId));
   const tope = Math.min(Number(limite) || restante, restante);
   let leads = db.prepare("SELECT * FROM leads_prospectos WHERE cliente_id = ? AND estado = 'nuevo' AND (? = '' OR lower(rubro) LIKE ? OR lower(nombre) LIKE ?) AND (? = '' OR lower(direccion) LIKE ?)")
@@ -555,24 +607,26 @@ async function contactarProspectos(clienteId, cfg, { nicho, ciudad, limite, prue
   leads = leads.filter((l) => /^573\d{9}$/.test(l.telefono));
   leads = leads.map((l) => ({ ...l, puntaje: puntajeLead(l) })).sort((a, b) => b.puntaje - a.puntaje).slice(0, tope);
 
-  if (prueba) return { prueba: true, restante_hoy: restante, a_contactar: leads.map((l) => ({ nombre: l.nombre, telefono: l.telefono, puntaje: l.puntaje })) };
+  if (prueba) return { prueba: true, producto, plantilla, restante_hoy: restante, a_contactar: leads.map((l) => ({ nombre: l.nombre, telefono: l.telefono, puntaje: l.puntaje })) };
 
   const cred = credencialesNumero(clienteId, cfg.phone_number_id);
   if (!cred) throw new Error('Elige un número válido para el agente');
   let enviados = 0;
   const errores = [];
   for (const l of leads) {
-    const r = await sendTemplate({ to: l.telefono, template: cfg.plantilla, languageCode: cfg.idioma, parameters: [l.nombre], ...cred });
+    const r = await sendTemplate({ to: l.telefono, template: plantilla, languageCode: cfg.idioma, parameters: [l.nombre], ...cred });
     if (r.ok) {
       enviados++;
       db.prepare('INSERT OR IGNORE INTO agente_contactos (cliente_id, telefono, nombre, negocio, nicho) VALUES (?, ?, ?, ?, ?)').run(clienteId, l.telefono, l.nombre, l.nombre, l.rubro);
-      db.prepare('UPDATE agente_contactos SET sitio_web = ? WHERE cliente_id = ? AND telefono = ?').run(l.sitio_web || null, clienteId, l.telefono);
+      db.prepare('UPDATE agente_contactos SET sitio_web = ?, producto = ? WHERE cliente_id = ? AND telefono = ?').run(l.sitio_web || null, producto, clienteId, l.telefono);
       db.prepare("UPDATE agente_contactos SET estado = 'contactado', primer_contacto = datetime('now'), actualizado_en = datetime('now') WHERE cliente_id = ? AND telefono = ? AND estado = 'nuevo'").run(clienteId, l.telefono);
       db.prepare("UPDATE agente_contactos SET primer_contacto = COALESCE(primer_contacto, datetime('now')) WHERE cliente_id = ? AND telefono = ?").run(clienteId, l.telefono);
       db.prepare("UPDATE leads_prospectos SET estado = 'contactado' WHERE id = ?").run(l.id);
       db.prepare(`INSERT INTO mensajes (telefono, direccion, tipo, texto, wa_message_id, estado, leido_por_agente, cliente_id, phone_number_id)
-                  VALUES (?, 'saliente', 'plantilla', ?, ?, 'enviado', 1, ?, ?)`).run(l.telefono, `[Plantilla ${cfg.plantilla}] ${l.nombre}`, r.messageId || null, clienteId, cfg.phone_number_id);
-      addChat(clienteId, l.telefono, 'assistant', `[Se envió la plantilla de presentación a ${l.nombre}]`);
+                  VALUES (?, 'saliente', 'plantilla', ?, ?, 'enviado', 1, ?, ?)`).run(l.telefono, `[Plantilla ${plantilla}] ${l.nombre}`, r.messageId || null, clienteId, cfg.phone_number_id);
+      addChat(clienteId, l.telefono, 'assistant', producto === 'daemon'
+        ? `[Se envió la plantilla de presentación de Daemon Leads (mensajería masiva por WhatsApp) a ${l.nombre}, con botones "Sí, me interesa" / "No, gracias"]`
+        : `[Se envió la plantilla de presentación a ${l.nombre}]`);
     } else errores.push({ telefono: l.telefono, error: r.error });
     await new Promise((res) => setTimeout(res, 1500));
   }
@@ -599,7 +653,7 @@ export function crearRouterAgente() {
     anthropic_key_mask: enmascarar(cfg.anthropic_key),
     telegram_token_set: Boolean(cfg.telegram_token),
     telegram_token_mask: enmascarar(cfg.telegram_token),
-    prompt_default: promptPorDefecto({ crtUrl: cfg.crt_url, notaIva: cfg.nota_iva }),
+    prompt_default: promptPorDefecto({ crtUrl: cfg.crt_url, notaIva: cfg.nota_iva, daemonUrl: cfg.daemon_url }),
   });
 
   router.get('/config', (req, res) => res.json({ config: vistaCfg(getCfg(req.agenteClienteId)) }));
@@ -624,7 +678,7 @@ export function crearRouterAgente() {
       if (b.phone_number_id && !credencialesNumero(id, b.phone_number_id)) return res.status(400).json({ error: 'Ese número no está en tu pool' });
       poner('phone_number_id', b.phone_number_id || null);
     }
-    for (const col of ['modelo', 'prompt_base', 'prompt_extra', 'plantilla', 'plantilla_reenvio', 'idioma', 'owner_phone', 'telegram_chat_id', 'crt_url', 'nota_iva']) {
+    for (const col of ['modelo', 'prompt_base', 'prompt_extra', 'plantilla', 'plantilla_reenvio', 'plantilla_daemon', 'daemon_url', 'idioma', 'owner_phone', 'telegram_chat_id', 'crt_url', 'nota_iva']) {
       if (col in b) poner(col, b[col] === '' ? null : String(b[col]));
     }
     // Secretos: solo se actualizan si llegan no vacíos ("" = no cambiar; null explícito = borrar)
@@ -715,10 +769,10 @@ export function crearRouterAgente() {
   router.post('/contactar', async (req, res) => {
     const id = req.agenteClienteId;
     const cfg = getCfg(id);
-    const { nicho, ciudad, limite, prueba } = req.body || {};
+    const { nicho, ciudad, limite, prueba, producto } = req.body || {};
     try {
       if (!prueba && !cfg.activo) return res.status(400).json({ error: 'Activa el agente antes de contactar (así sabe responder cuando contesten)' });
-      res.json(await contactarProspectos(id, cfg, { nicho, ciudad, limite, prueba: Boolean(prueba) }));
+      res.json(await contactarProspectos(id, cfg, { nicho, ciudad, limite, prueba: Boolean(prueba), producto }));
     } catch (e) {
       res.status(502).json({ error: e.message });
     }
@@ -726,14 +780,14 @@ export function crearRouterAgente() {
 
   // Programar envío: fecha_hora = 'YYYY-MM-DDTHH:MM' en hora de Colombia (UTC-5)
   router.post('/programar', (req, res) => {
-    const { fecha_hora, cantidad, nicho, ciudad, tipo } = req.body || {};
+    const { fecha_hora, cantidad, nicho, ciudad, tipo, producto } = req.body || {};
     const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(String(fecha_hora || ''));
     const n = parseInt(cantidad, 10);
     if (!m || !(n > 0 && n <= 200)) return res.status(400).json({ error: 'Falta fecha_hora (YYYY-MM-DDTHH:MM, hora Colombia) o cantidad (1-200)' });
     const utc = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4] + 5, +m[5]));
     if (utc.getTime() < Date.now()) return res.status(400).json({ error: 'La fecha ya pasó' });
     const ejecutarEn = utc.toISOString().slice(0, 19).replace('T', ' ');
-    const r = db.prepare('INSERT INTO agente_programados (cliente_id, ejecutar_en, cantidad, nicho, ciudad, tipo) VALUES (?, ?, ?, ?, ?, ?)').run(req.agenteClienteId, ejecutarEn, n, String(nicho || '').trim(), String(ciudad || '').trim(), tipo === 'reenvio' ? 'reenvio' : 'primer');
+    const r = db.prepare('INSERT INTO agente_programados (cliente_id, ejecutar_en, cantidad, nicho, ciudad, tipo, producto) VALUES (?, ?, ?, ?, ?, ?, ?)').run(req.agenteClienteId, ejecutarEn, n, String(nicho || '').trim(), String(ciudad || '').trim(), tipo === 'reenvio' ? 'reenvio' : 'primer', normProducto(producto));
     res.status(201).json({ id: r.lastInsertRowid, ejecutar_en_utc: ejecutarEn });
   });
 
