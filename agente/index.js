@@ -261,7 +261,9 @@ async function manejarEntrante(clienteId, cfg, tel, texto, nombrePerfil) {
   const hayConversacionReal = db.prepare("SELECT 1 FROM agente_chat WHERE cliente_id = ? AND telefono = ? AND rol = 'user' LIMIT 1").get(clienteId, tel);
   // Solo aplica a negocios a los que NOSOTROS escribimos primero (campañas): quien escribe por su cuenta
   // a la línea (clientes de Golazo, Daemon Leads, soporte) es una persona y siempre se atiende.
-  if (c.primer_contacto && !hayConversacionReal && c.modo === 'agente' && !RECHAZO.test(texto) && esRespuestaAutomatica(texto, segundos)) {
+  // Menos de 20 s después de nuestra plantilla nadie alcanza a leer y escribir: es un bot (salvo los botones Sí/No).
+  const instantaneo = segundos < 20 && !SI_CUENTAME.test(texto);
+  if (c.primer_contacto && !hayConversacionReal && c.modo === 'agente' && !RECHAZO.test(texto) && (instantaneo || esRespuestaAutomatica(texto, segundos))) {
     addChat(clienteId, tel, 'auto', texto);
     return; // sigue en 'contactado': entra al reenvío del lunes si nadie responde de verdad
   }
