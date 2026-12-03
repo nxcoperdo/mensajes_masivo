@@ -2162,3 +2162,22 @@ tfoot#pieEstadisticas td {
   .soporte-whatsapp { padding: 14px; right: 14px; bottom: 14px; }
   .soporte-whatsapp span { display: none; }
 }
+
+/* ===== API pública (pestaña API) ===== */
+.api-codigo {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.6;
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  margin: 8px 0 0;
+  overflow-x: auto;
+  white-space: pre;
+}
+.api-token { white-space: pre-wrap; word-break: break-all; color: var(--color-primary); user-select: all; }
+#tab-api .info-note code,
+#tab-api .section-header code,
+#tablaLlavesApi code { font-family: var(--font-mono); font-size: 12px; }
+.badge-api { background: rgba(61, 255, 160, 0.14); color: var(--color-primary); font-size: 10.5px; margin-left: 6px; vertical-align: middle; }

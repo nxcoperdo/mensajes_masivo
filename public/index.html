@@ -109,6 +109,10 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="8" width="16" height="12" rx="3" /><path d="M12 8V4M9 14h.01M15 14h.01" /></svg>
       Agente
     </button>
+    <button class="tab-btn" data-tab="api" id="tabBtnApi">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6" /></svg>
+      API
+    </button>
     <button class="tab-btn" data-tab="webhook">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z" /></svg>
       Webhook
@@ -1426,6 +1430,76 @@
       </div>
     </section>
 
+    <!-- ===================== TAB: API PÚBLICA ===================== -->
+    <section id="tab-api" class="tab-panel">
+      <div class="card">
+        <div class="section-header">
+          <span class="section-header-badge">1</span>
+          <div>
+            <h3>Llaves de la API</h3>
+            <p>Conecta otros sistemas (una agenda de citas, una tienda, un CRM) para que manden tus plantillas aprobadas por WhatsApp automáticamente.</p>
+          </div>
+        </div>
+        <div class="inline-form">
+          <div class="field">
+            <label for="apiLlaveNombre">Nombre de la llave</label>
+            <input type="text" id="apiLlaveNombre" maxlength="80" placeholder="Ej: Sistema de citas de la barbería" />
+          </div>
+          <div class="field hidden" id="apiLlaveClienteWrap">
+            <label for="apiLlaveCliente">¿Para qué cuenta es?</label>
+            <select id="apiLlaveCliente"></select>
+          </div>
+          <div class="field" style="flex:0 0 auto;align-self:flex-end">
+            <button type="button" id="btnCrearLlave" class="btn btn-primary">Crear llave</button>
+          </div>
+        </div>
+        <div id="apiCobroNota" class="info-note">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d="M12 16v-4M12 8h.01" /></svg>
+          <p id="apiCobroNotaTexto">Cada mensaje que salga por la API se descuenta de tus créditos o de tu plan, igual que en una campaña. Si WhatsApp lo rechaza, no se cobra.</p>
+        </div>
+        <div id="apiLlaveResultado" class="result-box hidden"></div>
+        <div class="table-wrap" style="margin-top:16px">
+          <table class="tabla">
+            <thead>
+              <tr>
+                <th>Nombre</th>
+                <th class="api-col-cuenta hidden">Cuenta</th>
+                <th>Llave</th>
+                <th>Último uso</th>
+                <th>Estado</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="tablaLlavesApi"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="section-header">
+          <span class="section-header-badge">2</span>
+          <div>
+            <h3>Cómo enviar un mensaje</h3>
+            <p>Manda la llave en el header <code>Authorization</code>. Los parámetros van en orden: el primero reemplaza <code>{{1}}</code>, el segundo <code>{{2}}</code>, etc. <a href="/api-docs.html" target="_blank" rel="noopener">Ver la documentación completa</a>: puedes compartir ese enlace con quien vaya a integrar tu sistema.</p>
+          </div>
+        </div>
+        <pre class="api-codigo" id="apiEjemploCurl"></pre>
+        <p class="muted" style="margin-top:14px">Desde JavaScript (Node.js 18+):</p>
+        <pre class="api-codigo" id="apiEjemploJs"></pre>
+        <div class="info-note">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d="M12 16v-4M12 8h.01" /></svg>
+          <p>
+            <strong>Endpoints:</strong>
+            <code>POST /api/v1/mensajes</code> envía una plantilla ·
+            <code>GET /api/v1/mensajes/:id</code> consulta el estado (enviado, entregado, leído o fallido) ·
+            <code>GET /api/v1/plantillas</code> lista tus plantillas aprobadas y cuántas variables tiene cada una.
+            Opcionales: <code>encabezado</code> (<code>{"tipo":"image","url":"https://..."}</code>) y
+            <code>referencia_externa</code> (ej. el id de la cita): si reintentas con la misma referencia, no se envía dos veces.
+          </p>
+        </div>
+      </div>
+    </section>
+
     <!-- ===================== TAB: WEBHOOK (ESTADOS Y CONVERSACIONES) ===================== -->
     <section id="tab-webhook" class="tab-panel">
       <details class="guia-seccion hidden" data-guia="webhook">
@@ -1548,6 +1622,18 @@
     </p>
     <p class="footer-copy">© <span id="footerYear"></span> Code Repair Tech Inc.</p>
   </footer>
+
+  <div id="modalTokenApi" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="modalTokenApiTitulo">
+    <div class="modal-card card modal-resumen">
+      <h3 id="modalTokenApiTitulo">Tu llave nueva</h3>
+      <p class="muted">Cópiala y guárdala en el sistema que la va a usar. <strong>Solo se muestra esta vez</strong>: si la pierdes, revócala y crea otra.</p>
+      <pre class="api-codigo api-token" id="modalTokenApiValor"></pre>
+      <div class="modal-acciones">
+        <button type="button" id="modalTokenApiCopiar" class="btn btn-primary">Copiar llave</button>
+        <button type="button" id="modalTokenApiCerrar" class="btn btn-outline">Ya la guardé</button>
+      </div>
+    </div>
+  </div>
 
   <div id="modalCuotaPlan" class="modal-overlay hidden">
     <div class="modal-card card">

@@ -566,6 +566,41 @@ repararReferenciaEnviosContactos();
 agregarColumnaSiFalta('envios', 'reembolsado INTEGER NOT NULL DEFAULT 0');
 
 /**
+ * API pública (/api/v1). Cada llave pertenece a un cliente y el cobro sigue
+ * a ese dueño, igual que en campañas: llave del admin = interna (no se
+ * cobra); llave de cualquier otro cliente = créditos/plan o factura.
+ * Del token solo se guarda el sha256; el texto completo se muestra una vez.
+ *
+ * Los envíos por API van a `envios` colgados de una campaña con
+ * origen='api', una por (llave, plantilla, día en Bogotá), para reusar
+ * cobro, reembolsos, webhook de estados, historial y facturación.
+ */
+db.exec(`
+  CREATE TABLE IF NOT EXISTS api_llaves (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    cliente_id INTEGER NOT NULL REFERENCES clientes(id) ON DELETE CASCADE,
+    nombre TEXT NOT NULL,
+    prefijo TEXT NOT NULL,
+    hash TEXT NOT NULL UNIQUE,
+    creada_por_cliente_id INTEGER,
+    ultimo_uso_en TEXT,
+    revocada_en TEXT,
+    creado_en TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX IF NOT EXISTS idx_api_llaves_cliente ON api_llaves(cliente_id);
+`);
+agregarColumnaSiFalta('campanas', "origen TEXT NOT NULL DEFAULT 'panel'"); // 'panel' | 'api'
+agregarColumnaSiFalta('campanas', 'api_llave_id INTEGER');
+agregarColumnaSiFalta('campanas', 'fecha_api TEXT'); // YYYY-MM-DD (Bogotá) de la campaña API del día
+agregarColumnaSiFalta('envios', 'api_llave_id INTEGER');
+agregarColumnaSiFalta('envios', 'referencia_externa TEXT');
+db.exec(`
+  CREATE INDEX IF NOT EXISTS idx_campanas_api ON campanas(api_llave_id, template_nombre, fecha_api);
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_envios_api_referencia
+    ON envios(api_llave_id, referencia_externa) WHERE referencia_externa IS NOT NULL;
+`);
+
+/**
  * Antes de este cambio, `contactos`/`campanas`/`envios`/`mensajes`/
  * `leads_prospectos` eran globales (un solo tenant: Code Repair Tech,
  * usando las credenciales de WHATSAPP_* del .env). Al introducir

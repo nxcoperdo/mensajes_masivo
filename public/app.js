@@ -110,6 +110,9 @@ document.querySelectorAll('.tab-btn').forEach((btn) => {
     if (btn.dataset.tab === 'solicitudes-admin') {
       cargarSolicitudesAdmin();
     }
+    if (btn.dataset.tab === 'api') {
+      cargarLlavesApi();
+    }
   });
 });
 
@@ -2622,7 +2625,7 @@ function renderCampanas() {
     tr.innerHTML = `
       <td><input type="checkbox" data-campana="${c.id}" ${checked} aria-label="Seleccionar campaña ${c.id}" /></td>
       <td>${c.id}</td>
-      <td>${escapeHtml(c.template_nombre)}</td>
+      <td>${escapeHtml(c.template_nombre)}${c.origen === 'api' ? ' <span class="badge badge-api" title="Enviada por la API">API</span>' : ''}</td>
       <td>${formatearFechaHora(c.creado_en)}</td>
       <td>
         <span class="estado-pill estado-${c.estado}">${c.estado}${c.recurrente_mensual ? ' 🔁' : ''}</span>
@@ -4801,6 +4804,170 @@ document.addEventListener('click', (e) => {
     document.getElementById('formSolicitudPlantilla').scrollIntoView({ block: 'start' });
     document.getElementById('inputPlantillaNombre').focus();
   }
+});
+
+// ==================== API PÚBLICA (LLAVES) ====================
+
+const TEXTO_COBRO_API = {
+  interna: 'Las llaves de Code Repair Tech son internas: los mensajes que salgan por ellas no se cobran.',
+  factura: 'Los mensajes de esta empresa se suman a su factura mensual por mensaje enviado.',
+  creditos_o_plan: 'Cada mensaje que salga por la API se descuenta de los créditos o del plan de la cuenta, igual que en una campaña. Si WhatsApp lo rechaza, no se cobra.',
+};
+
+function mostrarResultadoApi(mensaje, tipo) {
+  const box = document.getElementById('apiLlaveResultado');
+  box.classList.remove('hidden', 'error', 'ok');
+  if (tipo) box.classList.add(tipo);
+  box.textContent = mensaje;
+}
+
+function pintarEjemplosApi() {
+  const base = window.location.origin;
+  document.getElementById('apiEjemploCurl').textContent =
+`curl -X POST ${base}/api/v1/mensajes \\
+  -H "Authorization: Bearer TU_LLAVE" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "telefono": "3001234567",
+    "plantilla": "recordatorio_cita",
+    "parametros": ["Juan", "viernes 5:00 p. m."],
+    "referencia_externa": "cita-8812"
+  }'`;
+  document.getElementById('apiEjemploJs').textContent =
+`const res = await fetch('${base}/api/v1/mensajes', {
+  method: 'POST',
+  headers: {
+    Authorization: 'Bearer ' + process.env.DAEMON_LEADS_API_KEY,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    telefono: '3001234567',
+    plantilla: 'recordatorio_cita',
+    parametros: ['Juan', 'viernes 5:00 p. m.'],
+  }),
+});
+const mensaje = await res.json(); // { id, estado, ... }
+// Luego: GET ${base}/api/v1/mensajes/<id> para ver si se entregó o se leyó`;
+}
+
+let selectorClientesApiCargado = false;
+
+async function cargarSelectorClientesApi() {
+  if (selectorClientesApiCargado) return;
+  const [rEmp, rInd] = await Promise.all([fetch('/api/admin/empresas'), fetch('/api/admin/clientes-independientes')]);
+  const empresas = rEmp.ok ? (await rEmp.json()).empresas : [];
+  const independientes = rInd.ok ? (await rInd.json()).clientes : [];
+  const select = document.getElementById('apiLlaveCliente');
+  select.innerHTML =
+    `<option value="" data-cobro="interna">Code Repair Tech: interna, no se cobra</option>` +
+    (empresas.length ? `<optgroup label="Empresas gestionadas (factura)">${empresas.map((e) => `<option value="${e.id}" data-cobro="factura">${escapeHtml(e.nombre_negocio)}</option>`).join('')}</optgroup>` : '') +
+    (independientes.length ? `<optgroup label="Empresas independientes (créditos o plan)">${independientes.map((c) => `<option value="${c.id}" data-cobro="creditos_o_plan">${escapeHtml(c.nombre_negocio || c.email)}</option>`).join('')}</optgroup>` : '');
+  selectorClientesApiCargado = true;
+  actualizarNotaCobroApi();
+}
+
+function actualizarNotaCobroApi() {
+  let tipo = 'creditos_o_plan';
+  if (esClienteAdmin) {
+    const opcion = document.getElementById('apiLlaveCliente').selectedOptions[0];
+    tipo = opcion?.dataset.cobro || 'interna';
+  }
+  document.getElementById('apiCobroNotaTexto').textContent = TEXTO_COBRO_API[tipo];
+}
+
+async function cargarLlavesApi() {
+  pintarEjemplosApi();
+  document.getElementById('apiLlaveClienteWrap').classList.toggle('hidden', !esClienteAdmin);
+  document.querySelectorAll('.api-col-cuenta').forEach((th) => th.classList.toggle('hidden', !esClienteAdmin));
+  if (esClienteAdmin) await cargarSelectorClientesApi();
+  else actualizarNotaCobroApi();
+
+  const res = await fetch('/api/llaves');
+  if (!res.ok) return;
+  const { llaves } = await res.json();
+  const tbody = document.getElementById('tablaLlavesApi');
+  const columnas = esClienteAdmin ? 6 : 5;
+  if (llaves.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="${columnas}"><div class="empty-state">Todavía no tienes llaves. Crea una para conectar tu primer sistema.</div></td></tr>`;
+    return;
+  }
+  const etiquetaCobro = { interna: 'interna', factura: 'factura', creditos_o_plan: 'créditos/plan' };
+  tbody.innerHTML = llaves.map((l) => `
+    <tr>
+      <td>${escapeHtml(l.nombre)}</td>
+      ${esClienteAdmin ? `<td>${escapeHtml(l.cliente_nombre || '—')} <span class="muted">(${etiquetaCobro[l.tipo_cobro]})</span></td>` : ''}
+      <td><code>${escapeHtml(l.prefijo)}…</code></td>
+      <td>${l.ultimo_uso_en ? formatearFechaHora(l.ultimo_uso_en) : 'Nunca'}</td>
+      <td>${l.revocada ? '<span class="badge badge-error">Revocada</span>' : '<span class="badge badge-ok">Activa</span>'}</td>
+      <td>${l.revocada ? '' : `<button type="button" class="btn btn-sm btn-danger" data-revocar-llave="${l.id}">Revocar</button>`}</td>
+    </tr>`).join('');
+}
+
+document.getElementById('apiLlaveCliente').addEventListener('change', actualizarNotaCobroApi);
+
+document.getElementById('btnCrearLlave').addEventListener('click', async () => {
+  const nombre = document.getElementById('apiLlaveNombre').value.trim();
+  if (!nombre) {
+    mostrarResultadoApi('Ponle un nombre a la llave para reconocerla después (ej: "Sistema de citas").', 'error');
+    return;
+  }
+  const cuerpo = { nombre };
+  if (esClienteAdmin) {
+    const clienteId = document.getElementById('apiLlaveCliente').value;
+    if (clienteId) cuerpo.cliente_id = Number(clienteId);
+  }
+  const btn = document.getElementById('btnCrearLlave');
+  btn.disabled = true;
+  try {
+    const res = await fetch('/api/llaves', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo) });
+    const data = await res.json();
+    if (!res.ok) {
+      mostrarResultadoApi(data.error || 'No se pudo crear la llave.', 'error');
+      return;
+    }
+    document.getElementById('apiLlaveNombre').value = '';
+    document.getElementById('apiLlaveResultado').classList.add('hidden');
+    document.getElementById('modalTokenApiValor').textContent = data.token;
+    document.getElementById('modalTokenApi').classList.remove('hidden');
+    cargarLlavesApi();
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+document.getElementById('modalTokenApiCopiar').addEventListener('click', async (e) => {
+  try {
+    await navigator.clipboard.writeText(document.getElementById('modalTokenApiValor').textContent);
+    e.target.textContent = '¡Copiada!';
+    setTimeout(() => { e.target.textContent = 'Copiar llave'; }, 2000);
+  } catch {
+    e.target.textContent = 'Selecciónala y cópiala a mano';
+  }
+});
+
+document.getElementById('modalTokenApiCerrar').addEventListener('click', () => {
+  document.getElementById('modalTokenApi').classList.add('hidden');
+  document.getElementById('modalTokenApiValor').textContent = '';
+});
+
+document.getElementById('tablaLlavesApi').addEventListener('click', async (e) => {
+  const btn = e.target.closest('[data-revocar-llave]');
+  if (!btn) return;
+  if (btn.dataset.confirmar !== '1') {
+    // Confirmación en dos toques (sin confirm() nativo): el sistema que la
+    // use deja de poder enviar apenas se revoca.
+    btn.dataset.confirmar = '1';
+    btn.textContent = '¿Seguro? Toca otra vez';
+    setTimeout(() => { if (btn.isConnected) { btn.dataset.confirmar = ''; btn.textContent = 'Revocar'; } }, 4000);
+    return;
+  }
+  btn.disabled = true;
+  const res = await fetch(`/api/llaves/${btn.dataset.revocarLlave}`, { method: 'DELETE' });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    mostrarResultadoApi(data.error || 'No se pudo revocar la llave.', 'error');
+  }
+  cargarLlavesApi();
 });
 
 // ==================== INIT ====================

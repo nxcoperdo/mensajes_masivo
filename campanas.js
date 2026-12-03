@@ -43,6 +43,32 @@ export function reembolsarEnvio(envioId) {
 }
 
 /**
+ * Cómo se le cobra un mensaje a este cliente: { tipo: 'plan' | 'creditos',
+ * porMensaje }. Solo para clientes independientes (los que traen categoría);
+ * lo comparten las campañas y la API pública (api.js) para que la regla sea
+ * exactamente la misma.
+ */
+export function decidirCobro(clienteId, categoria, encabezadoTipo) {
+  const cliente = db.prepare('SELECT plan_id FROM clientes WHERE id = ?').get(clienteId);
+  return clienteTienePlanActivo(cliente)
+    ? { tipo: 'plan', porMensaje: pesoMensaje(categoria) }
+    : { tipo: 'creditos', porMensaje: costoPorMensaje(categoria, encabezadoTipo) };
+}
+
+/**
+ * Descuenta un mensaje que Meta aceptó. `acumular` deja una sola fila del
+ * ledger por campaña. No hace nada si `cobro` es null (admin / gestionada).
+ */
+export function cobrarEnvio({ cobro, clienteId, campanaId, motivo }) {
+  if (!cobro || !(cobro.porMensaje > 0)) return;
+  if (cobro.tipo === 'plan') {
+    registrarConsumoPlan({ clienteId, medios: cobro.porMensaje, motivo, campanaId, acumular: true });
+  } else {
+    registrarMovimientoCreditos({ clienteId, cantidad: -cobro.porMensaje, motivo, campanaId, acumular: true });
+  }
+}
+
+/**
  * Resuelve los valores finales de los parámetros de plantilla para un
  * contacto puntual. Se ejecuta acá (al momento de mandar), no al crear
  * la campaña, para que una campaña programada siempre use el dato más
@@ -248,13 +274,7 @@ export async function procesarCampana({
   // baje en vivo en el header del cliente. Un envío paralelo de la misma
   // cuenta podría dejar el saldo apenas por debajo de 0 en una carrera; no se
   // corta la campaña a mitad porque ya se validó que alcanzaba antes de empezar.
-  let cobro = null; // { tipo: 'plan' | 'creditos', porMensaje }
-  if (categoriaPlantilla) {
-    const clienteCobro = db.prepare('SELECT plan_id FROM clientes WHERE id = ?').get(clienteId);
-    cobro = clienteTienePlanActivo(clienteCobro)
-      ? { tipo: 'plan', porMensaje: pesoMensaje(categoriaPlantilla) }
-      : { tipo: 'creditos', porMensaje: costoPorMensaje(categoriaPlantilla, encabezadoTipo) };
-  }
+  const cobro = categoriaPlantilla ? decidirCobro(clienteId, categoriaPlantilla, encabezadoTipo) : null;
   const motivoCobro = `Campaña "${template_nombre}" (${categoriaPlantilla})`;
   // El canal se deja grabado desde el inicio: el webhook puede marcar un envío
   // como fallido (y reembolsarlo) antes de que termine el loop.
@@ -313,13 +333,7 @@ export async function procesarCampana({
       resultado.messageId || null
     );
 
-    if (cobro && resultado.ok && cobro.porMensaje > 0) {
-      if (cobro.tipo === 'plan') {
-        registrarConsumoPlan({ clienteId, medios: cobro.porMensaje, motivo: motivoCobro, campanaId, acumular: true });
-      } else {
-        registrarMovimientoCreditos({ clienteId, cantidad: -cobro.porMensaje, motivo: motivoCobro, campanaId, acumular: true });
-      }
-    }
+    if (resultado.ok) cobrarEnvio({ cobro, clienteId, campanaId, motivo: motivoCobro });
 
     if (delayMs > 0) {
       await new Promise((r) => setTimeout(r, delayMs));

@@ -1,0 +1,446 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0d1117" />
+  <meta name="description" content="Documentación de la API de mensajes de WhatsApp de Daemon Leads: autenticación, endpoints, errores y ejemplos." />
+  <title>API de mensajes · Daemon Leads</title>
+  <link rel="icon" href="/favicon.ico" sizes="any" />
+  <style>
+    :root {
+      --bg: #0d1117; --surface: #161b22; --surface-2: #1c2330; --border: #2a3240;
+      --text: #e6edf3; --muted: #9aa7b4; --brand: #3dffa0; --brand-dim: rgba(61,255,160,.12);
+      --warn: #ffcc66; --warn-dim: rgba(255,204,102,.1); --err: #ff7b72;
+      --mono: 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; scroll-padding-top: 20px; }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.65 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
+    a { color: var(--brand); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .layout { display: grid; grid-template-columns: 250px minmax(0, 1fr); max-width: 1180px; margin: 0 auto; }
+    nav.toc { position: sticky; top: 0; height: 100vh; overflow-y: auto; padding: 28px 18px; border-right: 1px solid var(--border); }
+    .marca { font-weight: 800; font-size: 17px; margin-bottom: 4px; }
+    .marca span { color: var(--brand); }
+    .version { display: inline-block; font-size: 11px; color: var(--muted); border: 1px solid var(--border); border-radius: 99px; padding: 1px 8px; margin-bottom: 22px; }
+    nav.toc h4 { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 18px 0 6px; }
+    nav.toc a { display: block; color: var(--text); opacity: .8; font-size: 13.5px; padding: 3px 0; }
+    nav.toc a:hover { opacity: 1; color: var(--brand); text-decoration: none; }
+    main { padding: 36px 48px 80px; min-width: 0; }
+    h1 { font-size: 30px; margin: 0 0 6px; }
+    h2 { font-size: 22px; margin: 52px 0 12px; padding-top: 10px; border-top: 1px solid var(--border); }
+    h3 { font-size: 17px; margin: 30px 0 8px; }
+    .lead { color: var(--muted); font-size: 16px; margin-top: 0; }
+    code { font-family: var(--mono); font-size: .86em; background: var(--surface-2); border: 1px solid var(--border); border-radius: 5px; padding: 1px 5px; }
+    pre { position: relative; font-family: var(--mono); font-size: 13px; line-height: 1.6; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; overflow-x: auto; margin: 10px 0 16px; }
+    pre code { background: none; border: 0; padding: 0; font-size: inherit; }
+    .copiar { position: absolute; top: 8px; right: 8px; font: 12px system-ui; color: var(--muted); background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; padding: 3px 9px; cursor: pointer; }
+    .copiar:hover { color: var(--brand); border-color: var(--brand); }
+    table { width: 100%; border-collapse: collapse; margin: 10px 0 18px; font-size: 14px; display: block; overflow-x: auto; }
+    th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { color: var(--muted); font-weight: 600; font-size: 12.5px; text-transform: uppercase; letter-spacing: .04em; white-space: nowrap; }
+    .metodo { font-family: var(--mono); font-size: 12px; font-weight: 700; border-radius: 5px; padding: 2px 7px; margin-right: 6px; }
+    .post { background: var(--brand-dim); color: var(--brand); }
+    .get { background: rgba(121,192,255,.12); color: #79c0ff; }
+    .endpoint { font-family: var(--mono); font-size: 15px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; margin: 8px 0 14px; }
+    .nota { background: var(--brand-dim); border-left: 3px solid var(--brand); border-radius: 6px; padding: 10px 14px; margin: 14px 0; font-size: 14px; }
+    .aviso { background: var(--warn-dim); border-left: 3px solid var(--warn); border-radius: 6px; padding: 10px 14px; margin: 14px 0; font-size: 14px; }
+    .req { color: var(--warn); font-weight: 600; font-size: 12px; }
+    .tabs { display: flex; gap: 4px; margin-top: 12px; flex-wrap: wrap; }
+    .tabs button { font: 13px system-ui; color: var(--muted); background: transparent; border: 1px solid var(--border); border-radius: 7px 7px 0 0; padding: 6px 14px; cursor: pointer; }
+    .tabs button.activo { color: var(--brand); border-color: var(--brand); background: var(--surface); }
+    .tab-pane { display: none; } .tab-pane.activo { display: block; } .tab-pane pre { margin-top: 0; border-top-left-radius: 0; }
+    ol li, ul li { margin-bottom: 4px; }
+    footer { margin-top: 60px; color: var(--muted); font-size: 13px; }
+    @media (max-width: 860px) { .layout { grid-template-columns: 1fr; } nav.toc { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--border); } main { padding: 24px 18px 60px; } }
+  </style>
+</head>
+<body>
+<div class="layout">
+  <nav class="toc" aria-label="Contenido">
+    <div class="marca">Daemon <span>Leads</span> API</div>
+    <div class="version">v1 · diciembre 2026</div>
+    <h4>Empezar</h4>
+    <a href="#inicio">Inicio rápido</a>
+    <a href="#autenticacion">Autenticación</a>
+    <a href="#conceptos">Conceptos</a>
+    <h4>Referencia</h4>
+    <a href="#enviar"><span class="metodo post">POST</span>/mensajes</a>
+    <a href="#estado"><span class="metodo get">GET</span>/mensajes/{id}</a>
+    <a href="#plantillas"><span class="metodo get">GET</span>/plantillas</a>
+    <a href="#objeto">Objeto Mensaje</a>
+    <a href="#errores">Errores</a>
+    <a href="#limites">Límites de uso</a>
+    <a href="#idempotencia">Idempotencia y reintentos</a>
+    <h4>Guías</h4>
+    <a href="#ejemplos">Ejemplos por lenguaje</a>
+    <a href="#receta">Recordatorios de cita</a>
+    <a href="#whatsapp">Errores de WhatsApp</a>
+    <a href="#seguridad">Buenas prácticas</a>
+    <a href="#cambios">Historial de cambios</a>
+  </nav>
+
+  <main>
+    <h1>API de mensajes</h1>
+    <p class="lead">Conecta tu sistema (agenda de citas, tienda, CRM) con Daemon Leads para enviar tus plantillas de WhatsApp aprobadas de forma automática y consultar si se entregaron y se leyeron.</p>
+    <table>
+      <tr><th>URL base</th><td><code><span class="base"></span>/api/v1</code></td></tr>
+      <tr><th>Formato</th><td>JSON (UTF-8) en peticiones y respuestas</td></tr>
+      <tr><th>Autenticación</th><td>Llave en el header <code>Authorization: Bearer dl_live_...</code></td></tr>
+    </table>
+
+    <h2 id="inicio">Inicio rápido</h2>
+    <p>Para enviar tu primer mensaje necesitas:</p>
+    <ol>
+      <li><strong>Una cuenta en Daemon Leads</strong> con un número de WhatsApp conectado.</li>
+      <li><strong>Una plantilla aprobada.</strong> En la pestaña <em>Plantillas</em> del panel debe aparecer como <em>Lista para enviar</em>. WhatsApp solo deja iniciar conversaciones con plantillas.</li>
+      <li><strong>Una llave de API</strong>: en el panel, pestaña <em>API</em> → <em>Crear llave</em>. Cópiala en el momento: <strong>solo se muestra una vez</strong>.</li>
+    </ol>
+    <pre><code>curl -X POST <span class="base"></span>/api/v1/mensajes \
+  -H "Authorization: Bearer dl_live_TU_LLAVE" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "telefono": "3001234567",
+    "plantilla": "recordatorio_cita",
+    "parametros": ["Juan", "viernes 5:00 p. m."]
+  }'</code></pre>
+    <p>Respuesta <code>201 Created</code>:</p>
+    <pre><code>{
+  "id": 1532,
+  "telefono": "573001234567",
+  "plantilla": "recordatorio_cita",
+  "estado": "enviado",
+  "error": null,
+  "wa_message_id": "wamid.HBgMNTczMDAxMjM0NTY3FQIAERgS...",
+  "referencia_externa": null,
+  "creado_en": "2026-12-03T14:05:12Z"
+}</code></pre>
+    <p>Guarda el <code>id</code>: con él consultas después si el mensaje fue entregado o leído.</p>
+
+    <h2 id="autenticacion">Autenticación</h2>
+    <p>Envía tu llave en cada petición:</p>
+    <pre><code>Authorization: Bearer dl_live_9xA2...</code></pre>
+    <ul>
+      <li>Las llaves empiezan por <code>dl_live_</code>. Cada una pertenece a <strong>una cuenta</strong>, y todo lo que hagas con ella (envíos, consultas, cobro) queda en esa cuenta.</li>
+      <li>No vencen, pero puedes <strong>revocarlas</strong> en cualquier momento desde la pestaña <em>API</em>. Una llave revocada deja de funcionar al instante.</li>
+      <li>Solo guardamos una huella cifrada de la llave: si la pierdes no se puede recuperar. Revócala y crea otra.</li>
+      <li>Puedes tener hasta 20 llaves activas. Usa <strong>una por cada sistema</strong> que conectes.</li>
+    </ul>
+    <div class="aviso"><strong>Usa la API solo desde tu servidor.</strong> Si pones la llave en JavaScript del navegador o dentro de una app móvil, cualquiera puede sacarla y enviar mensajes a tu nombre. Por eso la API no admite peticiones desde el navegador (CORS).</div>
+
+    <h2 id="conceptos">Conceptos</h2>
+    <h3>Plantillas y parámetros</h3>
+    <p>Una plantilla es un mensaje aprobado por Meta, con variables numeradas:</p>
+    <div class="nota">Hola <strong>{{1}}</strong>, te recordamos tu cita el <strong>{{2}}</strong> en Barbería El Corte. Responde SÍ para confirmar.</div>
+    <p><code>parametros</code> es una lista <strong>en orden</strong>: el primer valor reemplaza <code>{{1}}</code>, el segundo <code>{{2}}</code>, y así. Envía exactamente la cantidad de variables de la plantilla, sin valores vacíos. <a href="#plantillas">GET /plantillas</a> te dice cuántas tiene cada una.</p>
+    <h3>Teléfonos</h3>
+    <ul>
+      <li>Se aceptan con espacios, guiones o <code>+</code>: se quita todo lo que no sea un dígito.</li>
+      <li>Si el número no empieza por <code>57</code>, se le agrega el indicativo de Colombia: <code>3001234567</code> → <code>573001234567</code>.</li>
+      <li>Por ahora solo se envía a <strong>números de Colombia</strong>.</li>
+    </ul>
+    <h3>Estados de un mensaje</h3>
+    <table>
+      <tr><th>Estado</th><th>Qué significa</th></tr>
+      <tr><td><code>enviado</code></td><td>WhatsApp aceptó el mensaje. Desde aquí se cobra.</td></tr>
+      <tr><td><code>entregado</code></td><td>Llegó al teléfono del destinatario.</td></tr>
+      <tr><td><code>leido</code></td><td>El destinatario lo abrió (solo si tiene activada la confirmación de lectura).</td></tr>
+      <tr><td><code>fallido</code></td><td>WhatsApp lo rechazó o no pudo entregarlo. El motivo está en <code>error</code>. <strong>No se cobra</strong>; si ya se había cobrado, se devuelve automáticamente.</td></tr>
+    </table>
+    <p>El estado solo avanza (<code>enviado → entregado → leido</code>); <code>fallido</code> puede llegar en cualquier momento.</p>
+    <h3>Cobro</h3>
+    <p>Cada mensaje que WhatsApp acepta se descuenta de los <strong>créditos</strong> o de la cuota del <strong>plan mensual</strong> de tu cuenta, igual que en una campaña desde el panel.</p>
+
+    <h2 id="enviar"><span class="metodo post">POST</span>Enviar una plantilla</h2>
+    <div class="endpoint">POST /api/v1/mensajes</div>
+    <h3>Cuerpo</h3>
+    <table>
+      <tr><th>Campo</th><th>Tipo</th><th>Descripción</th></tr>
+      <tr><td><code>telefono</code> <span class="req">requerido</span></td><td>string</td><td>Número del destinatario.</td></tr>
+      <tr><td><code>plantilla</code> <span class="req">requerido</span></td><td>string</td><td>Nombre exacto de la plantilla aprobada.</td></tr>
+      <tr><td><code>parametros</code></td><td>string[]</td><td>Valores de <code>{{1}}</code>, <code>{{2}}</code>… en orden. Omítelo si la plantilla no tiene variables.</td></tr>
+      <tr><td><code>idioma</code></td><td>string</td><td>Código de idioma (<code>es</code>, <code>es_CO</code>, <code>en_US</code>…). Por defecto, el de la plantilla registrada o <code>es</code>.</td></tr>
+      <tr><td><code>encabezado</code></td><td>object</td><td>Solo si la plantilla lleva imagen o video: <code>{"tipo": "image"|"video", "url": "https://..."}</code>.</td></tr>
+      <tr><td><code>referencia_externa</code></td><td>string</td><td><strong>Recomendado.</strong> Tu identificador único, de hasta 120 caracteres (por ejemplo <code>cita-8812</code>). Evita envíos duplicados. Ver <a href="#idempotencia">idempotencia</a>.</td></tr>
+      <tr><td><code>categoria</code></td><td>string</td><td><code>MARKETING</code>, <code>UTILITY</code> o <code>AUTHENTICATION</code>. Solo si la plantilla no se solicitó desde el panel.</td></tr>
+      <tr><td><code>numero_id</code></td><td>integer</td><td>Para cuentas con varios números: el número desde el que sale el mensaje.</td></tr>
+    </table>
+    <h3>Encabezado con imagen o video</h3>
+    <ul>
+      <li>La URL debe ser <strong>pública</strong> y usar <strong>https</strong>, apuntando directo al archivo (sin redirecciones).</li>
+      <li>Imagen: JPG o PNG, de hasta 5 MB. Video: MP4, que debe quedar en 16 MB o menos (se convierte automáticamente para que se vea bien en Android).</li>
+      <li>La misma URL se reutiliza durante 12 horas. Si cambias el archivo, cambia también la URL (por ejemplo, agrega <code>?v=2</code>).</li>
+    </ul>
+    <h3>Respuestas</h3>
+    <table>
+      <tr><th>Código</th><th>Cuándo</th></tr>
+      <tr><td><code>201</code></td><td>WhatsApp aceptó el mensaje. Devuelve un <a href="#objeto">Mensaje</a> con <code>estado: "enviado"</code>.</td></tr>
+      <tr><td><code>200</code></td><td>Ya existía un envío con esa <code>referencia_externa</code>. Devuelve el original y <code>"duplicado": true</code>. <strong>No se envió otra vez.</strong></td></tr>
+      <tr><td><code>422</code> con <code>id</code></td><td>WhatsApp rechazó el mensaje. Devuelve un Mensaje con <code>estado: "fallido"</code> y el motivo en <code>error</code>. No se cobra.</td></tr>
+      <tr><td><code>4xx</code> con <code>error</code> y <code>mensaje</code></td><td>La petición no se pudo procesar. Ver <a href="#errores">Errores</a>.</td></tr>
+    </table>
+    <pre><code>curl -X POST <span class="base"></span>/api/v1/mensajes \
+  -H "Authorization: Bearer $DAEMON_LEADS_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "telefono": "+57 300 123 4567",
+    "plantilla": "promo_corte_navidad",
+    "parametros": ["Juan"],
+    "encabezado": { "tipo": "image", "url": "https://mibarberia.com/promo-navidad.jpg" },
+    "referencia_externa": "promo-nav-2026-cliente-551"
+  }'</code></pre>
+
+    <h2 id="estado"><span class="metodo get">GET</span>Consultar estado</h2>
+    <div class="endpoint">GET /api/v1/mensajes/{id}</div>
+    <p>Devuelve el estado actual de un mensaje de tu cuenta. Si el <code>id</code> no existe o es de otra cuenta, responde <code>404</code>.</p>
+    <pre><code>curl <span class="base"></span>/api/v1/mensajes/1532 \
+  -H "Authorization: Bearer $DAEMON_LEADS_API_KEY"</code></pre>
+    <pre><code>{
+  "id": 1532,
+  "telefono": "573001234567",
+  "plantilla": "recordatorio_cita",
+  "estado": "leido",
+  "error": null,
+  "wa_message_id": "wamid.HBgMNTcz...",
+  "referencia_externa": "cita-8812",
+  "creado_en": "2026-12-03T14:05:12Z"
+}</code></pre>
+    <div class="nota">WhatsApp informa los estados en segundos o minutos. Consulta como máximo una vez cada 30 segundos por mensaje y deja de hacerlo cuando el estado sea <code>leido</code> o <code>fallido</code>.</div>
+
+    <h2 id="plantillas"><span class="metodo get">GET</span>Plantillas disponibles</h2>
+    <div class="endpoint">GET /api/v1/plantillas</div>
+    <p>Lista las plantillas aprobadas de tu cuenta y cuántas variables necesita cada una.</p>
+    <pre><code>{
+  "plantillas": [
+    {
+      "nombre": "recordatorio_cita",
+      "idioma": "es",
+      "categoria": "UTILITY",
+      "encabezado": null,
+      "variables": 2,
+      "texto": "Hola {{1}}, te recordamos tu cita el {{2}} en Barbería El Corte."
+    }
+  ]
+}</code></pre>
+    <p><code>encabezado</code> puede ser <code>null</code>, <code>"text"</code>, <code>"image"</code>, <code>"video"</code> o <code>"document"</code>. Con <code>image</code> o <code>video</code>, el envío debe incluir <code>encabezado</code> con la URL.</p>
+
+    <h2 id="objeto">Objeto Mensaje</h2>
+    <table>
+      <tr><th>Campo</th><th>Tipo</th><th>Descripción</th></tr>
+      <tr><td><code>id</code></td><td>integer</td><td>Identificador del mensaje en Daemon Leads.</td></tr>
+      <tr><td><code>telefono</code></td><td>string</td><td>Teléfono normalizado (indicativo, sin <code>+</code>).</td></tr>
+      <tr><td><code>plantilla</code></td><td>string</td><td>Plantilla enviada.</td></tr>
+      <tr><td><code>estado</code></td><td>string</td><td><code>enviado</code>, <code>entregado</code>, <code>leido</code> o <code>fallido</code> (por un instante puede verse <code>enviando</code>).</td></tr>
+      <tr><td><code>error</code></td><td>string | null</td><td>Motivo del fallo, tal como lo reporta WhatsApp.</td></tr>
+      <tr><td><code>wa_message_id</code></td><td>string | null</td><td>Id del mensaje en WhatsApp (útil para soporte).</td></tr>
+      <tr><td><code>referencia_externa</code></td><td>string | null</td><td>La referencia que enviaste.</td></tr>
+      <tr><td><code>creado_en</code></td><td>string</td><td>Fecha y hora en UTC (ISO 8601).</td></tr>
+    </table>
+
+    <h2 id="errores">Errores</h2>
+    <p>Cuando la petición no se puede procesar, la respuesta trae un código fijo (<code>error</code>, para tu programa) y un texto en español (<code>mensaje</code>, para personas). Programa tu lógica con <code>error</code>.</p>
+    <pre><code>{ "error": "creditos_insuficientes", "mensaje": "No te alcanzan los créditos: este mensaje cuesta 50 y tienes 10.", "costo": 50, "saldo": 10 }</code></pre>
+    <table>
+      <tr><th>HTTP</th><th>error</th><th>Qué pasó / qué hacer</th></tr>
+      <tr><td>400</td><td><code>telefono_invalido</code></td><td>Falta el teléfono o tiene menos de 10 dígitos.</td></tr>
+      <tr><td>400</td><td><code>falta_plantilla</code></td><td>No enviaste <code>plantilla</code>.</td></tr>
+      <tr><td>400</td><td><code>parametros_invalidos</code></td><td><code>parametros</code> debe ser una lista de textos.</td></tr>
+      <tr><td>400</td><td><code>parametro_vacio</code></td><td>Algún parámetro está vacío.</td></tr>
+      <tr><td>400</td><td><code>encabezado_invalido</code></td><td>Al <code>encabezado</code> le falta <code>tipo</code> (image/video) o <code>url</code>.</td></tr>
+      <tr><td>401</td><td><code>no_autenticado</code></td><td>Falta el header <code>Authorization</code>.</td></tr>
+      <tr><td>401</td><td><code>llave_invalida</code></td><td>La llave no existe o fue revocada.</td></tr>
+      <tr><td>402</td><td><code>creditos_insuficientes</code></td><td>No hay saldo. Recarga créditos; no reintentes en bucle.</td></tr>
+      <tr><td>404</td><td><code>numero_no_encontrado</code></td><td>El <code>numero_id</code> no es de tu cuenta.</td></tr>
+      <tr><td>404</td><td><code>no_encontrado</code></td><td>El mensaje no existe en tu cuenta.</td></tr>
+      <tr><td>404</td><td><code>ruta_no_encontrada</code></td><td>La ruta no existe en la v1.</td></tr>
+      <tr><td>409</td><td><code>whatsapp_no_conectado</code></td><td>Tu cuenta aún no tiene un número de WhatsApp.</td></tr>
+      <tr><td>409</td><td><code>cuota_insuficiente</code></td><td>Tu plan ya gastó los mensajes del mes.</td></tr>
+      <tr><td>422</td><td><code>falta_categoria</code></td><td>La plantilla no está registrada en tu cuenta. Envía <code>categoria</code>.</td></tr>
+      <tr><td>422</td><td><code>encabezado_invalido</code></td><td>No se pudo usar la URL del encabezado (no es https ni pública, o el formato o tamaño no son válidos).</td></tr>
+      <tr><td>422</td><td><em>(respuesta con <code>id</code>)</em></td><td>WhatsApp rechazó el mensaje. Ver <a href="#whatsapp">errores de WhatsApp</a>.</td></tr>
+      <tr><td>429</td><td><code>demasiadas_solicitudes</code></td><td>Superaste el límite. Espera <code>Retry-After</code>.</td></tr>
+      <tr><td>5xx</td><td>—</td><td>Error del servidor. Reintenta con espera y la misma <code>referencia_externa</code>.</td></tr>
+    </table>
+
+    <h2 id="limites">Límites de uso</h2>
+    <ul>
+      <li><strong>60 peticiones por minuto por llave</strong>, contando todos los endpoints. Si necesitas más, escríbenos.</li>
+      <li>Cada respuesta incluye <code>RateLimit-Limit</code>, <code>RateLimit-Remaining</code> y <code>RateLimit-Reset</code>.</li>
+      <li>Con <code>429</code>, espera los segundos que indica <code>Retry-After</code>.</li>
+      <li>Para envíos masivos (cientos de contactos a la vez), usa una <strong>campaña</strong> desde el panel. La API está pensada para mensajes individuales disparados por eventos.</li>
+    </ul>
+
+    <h2 id="idempotencia">Idempotencia y reintentos</h2>
+    <p>Si tu sistema envía una petición y no recibe la respuesta (porque se cayó la red, por ejemplo), un reintento sin más puede mandar el mensaje <strong>dos veces</strong>. Envía siempre una <code>referencia_externa</code> única por mensaje:</p>
+    <ul>
+      <li>Si llega otra petición con la <strong>misma referencia y la misma llave</strong>, no se envía nada nuevo: responde <code>200</code> con el mensaje original y <code>"duplicado": true</code>.</li>
+      <li>La referencia es única para siempre en esa llave. Para reenviar de verdad, usa otra (por ejemplo, <code>cita-8812-reenvio-1</code>).</li>
+    </ul>
+    <table>
+      <tr><th>Respuesta</th><th>¿Reintentar?</th></tr>
+      <tr><td>5xx o error de red</td><td>Sí: hasta 3 veces (esperando 2 s, 10 s y 30 s) con la <strong>misma</strong> referencia.</td></tr>
+      <tr><td>429</td><td>Sí, después de <code>Retry-After</code>.</td></tr>
+      <tr><td>400, 401, 402, 404, 409, 422</td><td>No. Corrige la causa primero.</td></tr>
+    </table>
+
+    <h2 id="ejemplos">Ejemplos por lenguaje</h2>
+    <p>En todos los ejemplos la llave se lee de la variable de entorno <code>DAEMON_LEADS_API_KEY</code>. Nunca la escribas en el código.</p>
+    <div class="tabs" role="tablist">
+      <button class="activo" data-pane="ej-node">Node.js</button>
+      <button data-pane="ej-php">PHP</button>
+      <button data-pane="ej-python">Python</button>
+    </div>
+    <div class="tab-pane activo" id="ej-node"><pre><code>const BASE = '<span class="base"></span>/api/v1';
+const KEY = process.env.DAEMON_LEADS_API_KEY;
+
+async function enviarPlantilla({ telefono, plantilla, parametros, referencia }) {
+  const res = await fetch(`${BASE}/mensajes`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${KEY}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ telefono, plantilla, parametros, referencia_externa: referencia }),
+  });
+  const data = await res.json();
+  if (res.ok) return data;                          // 201 enviado o 200 duplicado
+  if (data.id) throw new Error(`WhatsApp rechazó el mensaje: ${data.error}`);
+  throw new Error(`${data.error}: ${data.mensaje}`);
+}
+
+async function consultarEstado(id) {
+  const res = await fetch(`${BASE}/mensajes/${id}`, { headers: { Authorization: `Bearer ${KEY}` } });
+  return res.json();
+}</code></pre></div>
+    <div class="tab-pane" id="ej-php"><pre><code>&lt;?php
+function enviarPlantilla(string $telefono, string $plantilla, array $parametros, ?string $referencia = null): array {
+    $ch = curl_init('<span class="base"></span>/api/v1/mensajes');
+    curl_setopt_array($ch, [
+        CURLOPT_POST =&gt; true,
+        CURLOPT_RETURNTRANSFER =&gt; true,
+        CURLOPT_TIMEOUT =&gt; 30,
+        CURLOPT_HTTPHEADER =&gt; [
+            'Authorization: Bearer ' . getenv('DAEMON_LEADS_API_KEY'),
+            'Content-Type: application/json',
+        ],
+        CURLOPT_POSTFIELDS =&gt; json_encode([
+            'telefono' =&gt; $telefono,
+            'plantilla' =&gt; $plantilla,
+            'parametros' =&gt; $parametros,
+            'referencia_externa' =&gt; $referencia,
+        ]),
+    ]);
+    $cuerpo = curl_exec($ch);
+    $status = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+    $data = json_decode($cuerpo, true);
+    if ($status &gt;= 400) {
+        throw new RuntimeException(($data['error'] ?? 'error') . ': ' . ($data['mensaje'] ?? $data['error'] ?? ''));
+    }
+    return $data;
+}
+
+$msg = enviarPlantilla('3001234567', 'recordatorio_cita', ['Juan', 'viernes 5:00 p. m.'], 'cita-8812');
+echo $msg['id'];</code></pre></div>
+    <div class="tab-pane" id="ej-python"><pre><code>import os, requests
+
+BASE = "<span class="base"></span>/api/v1"
+HEADERS = {"Authorization": f"Bearer {os.environ['DAEMON_LEADS_API_KEY']}"}
+
+def enviar_plantilla(telefono, plantilla, parametros, referencia=None):
+    r = requests.post(f"{BASE}/mensajes", headers=HEADERS, timeout=30, json={
+        "telefono": telefono,
+        "plantilla": plantilla,
+        "parametros": parametros,
+        "referencia_externa": referencia,
+    })
+    data = r.json()
+    if r.status_code &gt;= 400:
+        raise RuntimeError(f"{data.get('error')}: {data.get('mensaje') or data.get('error')}")
+    return data
+
+def consultar_estado(mensaje_id):
+    return requests.get(f"{BASE}/mensajes/{mensaje_id}", headers=HEADERS, timeout=30).json()</code></pre></div>
+
+    <h2 id="receta">Guía: recordatorios de cita</h2>
+    <p>Ejemplo: que cada cliente de una barbería reciba un WhatsApp el día anterior a su cita.</p>
+    <ol>
+      <li><strong>Plantilla.</strong> Solicita en el panel una plantilla de categoría <em>Utilidad</em>, por ejemplo <code>recordatorio_cita</code>: «Hola {{1}}, te recordamos tu cita mañana {{2}} a las {{3}} en Barbería El Corte. Si no puedes asistir, respóndenos este mensaje.»</li>
+      <li><strong>Llave.</strong> Créala en la pestaña <em>API</em> y guárdala en el <code>.env</code> de tu servidor.</li>
+      <li><strong>Tarea diaria.</strong> Prográmala con cron o con el programador de tu framework:</li>
+    </ol>
+    <pre><code>// recordatorios.js: ejecutar a diario (cron: 0 9 * * *)
+const citas = await db.citas.findMany({ where: { fecha: manana(), recordatorioId: null } });
+
+for (const cita of citas) {
+  try {
+    const msg = await enviarPlantilla({
+      telefono: cita.cliente.telefono,
+      plantilla: 'recordatorio_cita',
+      parametros: [cita.cliente.nombre, formatoFecha(cita.fecha), formatoHora(cita.hora)],
+      referencia: `cita-${cita.id}-recordatorio`,   // sin duplicados aunque la tarea se repita
+    });
+    await db.citas.update({ where: { id: cita.id }, data: { recordatorioId: msg.id } });
+  } catch (err) {
+    console.error(`Cita ${cita.id}: ${err.message}`);
+  }
+}</code></pre>
+    <p>Las respuestas de tus clientes («sí voy», «no puedo») llegan a la pestaña <em>Webhook → Conversaciones</em> de tu panel.</p>
+
+    <h2 id="whatsapp">Errores comunes de WhatsApp</h2>
+    <p>Cuando WhatsApp rechaza o no entrega un mensaje, el campo <code>error</code> trae su explicación y su código:</p>
+    <table>
+      <tr><th>Código</th><th>Causa</th><th>Solución</th></tr>
+      <tr><td><code>132001</code></td><td>La plantilla no existe con ese nombre e idioma.</td><td>Revisa el nombre exacto y el <code>idioma</code> (<code>es</code> no es lo mismo que <code>es_CO</code>).</td></tr>
+      <tr><td><code>132000</code></td><td>La cantidad de parámetros no coincide.</td><td>Consulta <code>variables</code> en <a href="#plantillas">/plantillas</a>.</td></tr>
+      <tr><td><code>132012</code></td><td>El formato de un parámetro no coincide (por ejemplo, falta la imagen del encabezado).</td><td>Envía <code>encabezado</code> si la plantilla lo tiene.</td></tr>
+      <tr><td><code>131026</code></td><td>El número no tiene WhatsApp o no puede recibir el mensaje.</td><td>Confirma el número con tu cliente. No se cobra.</td></tr>
+      <tr><td><code>131049</code></td><td>Meta limitó los mensajes de marketing a ese usuario.</td><td>Intenta otro día.</td></tr>
+      <tr><td><code>131056</code></td><td>Demasiados mensajes seguidos al mismo número.</td><td>Espacia los envíos a ese contacto.</td></tr>
+    </table>
+
+    <h2 id="seguridad">Buenas prácticas</h2>
+    <ul>
+      <li><strong>Una llave por sistema</strong>, así puedes revocar una sin afectar a las demás.</li>
+      <li><strong>Nunca en el navegador ni en apps móviles.</strong> Guarda la llave en variables de entorno o en un gestor de secretos, no en tu repositorio. Si se filtra, revócala de inmediato.</li>
+      <li><strong>Usa siempre <code>referencia_externa</code></strong> para no duplicar mensajes.</li>
+      <li><strong>Valida antes de enviar:</strong> nombre no vacío y teléfono con 10 dígitos. Cada rechazo afecta la calidad de tu número en WhatsApp.</li>
+      <li><strong>Envía solo a quien aceptó recibir mensajes</strong>, y usa plantillas de marketing solo para promociones. Si muchos usuarios reportan spam, WhatsApp puede bloquear tu número.</li>
+      <li>Configura un <strong>timeout de 30 segundos</strong>: los envíos con video pueden tardar más.</li>
+    </ul>
+
+    <h2 id="cambios">Historial de cambios</h2>
+    <table>
+      <tr><th>Fecha</th><th>Versión</th><th>Cambio</th></tr>
+      <tr><td>2026-12-02</td><td>v1</td><td>Primera versión: envío de plantillas, consulta de estado, lista de plantillas, idempotencia, encabezado por URL y límite por llave.</td></tr>
+    </table>
+
+    <footer>Daemon Leads, un producto de Code Repair Tech. ¿Dudas con la integración? Escríbenos por WhatsApp al <a href="https://wa.me/573123736062" target="_blank" rel="noopener">+57 312 373 6062</a>.</footer>
+  </main>
+</div>
+<script>
+  // La URL base es la del propio dominio donde se abre la página.
+  document.querySelectorAll('.base').forEach((el) => { el.textContent = window.location.origin; });
+
+  document.querySelectorAll('pre').forEach((pre) => {
+    const btn = document.createElement('button');
+    btn.className = 'copiar';
+    btn.type = 'button';
+    btn.textContent = 'Copiar';
+    btn.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(pre.querySelector('code')?.innerText || pre.innerText);
+        btn.textContent = '¡Copiado!';
+      } catch { btn.textContent = 'Selecciónalo y cópialo'; }
+      setTimeout(() => { btn.textContent = 'Copiar'; }, 1800);
+    });
+    pre.appendChild(btn);
+  });
+
+  document.querySelectorAll('.tabs button').forEach((b) => {
+    b.addEventListener('click', () => {
+      document.querySelectorAll('.tabs button').forEach((x) => x.classList.toggle('activo', x === b));
+      document.querySelectorAll('.tab-pane').forEach((p) => p.classList.toggle('activo', p.id === b.dataset.pane));
+    });
+  });
+</script>
+</body>
+</html>

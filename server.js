@@ -36,6 +36,7 @@ import {
 } from './planes.js';
 import { buscarNegocios } from './leads.js';
 import { crearRouterAgente, alRecibirMensaje, esDuenoAgente } from './agente/index.js';
+import { crearRouterApi, crearLlave } from './api.js';
 import {
   calcularResumen,
   calcularCotizacion,
@@ -125,6 +126,7 @@ const RUTAS_PUBLICAS = new Set([
   '/planes.html',
   '/oauth/callback',
   '/privacidad.html',
+  '/api-docs.html',
   '/style.css',
   '/auth.css',
   '/favicon.ico',
@@ -136,6 +138,8 @@ const RUTAS_PUBLICAS = new Set([
 
 function esRutaPublica(req) {
   if (req.path === '/webhook') return true;
+  // API pública: se autentica con llave (Bearer), no con sesión — ver api.js.
+  if (req.path.startsWith('/api/v1/')) return true;
   if (RUTAS_PUBLICAS.has(req.path)) return true;
   if (req.path.startsWith('/assets/')) return true;
   return false;
@@ -190,6 +194,8 @@ const apiLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Demasiadas solicitudes. Espera un momento y vuelve a intentar.' },
+  // La API pública tiene su propio límite por llave (api.js).
+  skip: (req) => req.path.startsWith('/v1/'),
 });
 app.use('/api/', apiLimiter);
 
@@ -274,6 +280,65 @@ app.get('/api/auth/yo', (req, res) => {
 });
 
 app.use('/api/agente', crearRouterAgente());
+app.use('/api/v1', crearRouterApi());
+
+// ==================== LLAVES DE LA API PÚBLICA ====================
+//
+// Cada cliente crea y revoca sus propias llaves (empresas externas que
+// integran su sistema). El admin además ve todas y puede crearlas para
+// cualquier cliente o empresa gestionada (sistemas que Code Repair Tech le
+// construye a un cliente). Las llaves del propio admin son las internas:
+// no se cobran, igual que sus campañas.
+
+function serializarLlave(fila) {
+  return {
+    id: fila.id,
+    nombre: fila.nombre,
+    prefijo: fila.prefijo,
+    cliente_id: fila.cliente_id,
+    cliente_nombre: fila.cliente_nombre || null,
+    tipo_cobro: fila.cliente_es_admin ? 'interna' : fila.cliente_gestionada ? 'factura' : 'creditos_o_plan',
+    ultimo_uso_en: fila.ultimo_uso_en,
+    revocada: !!fila.revocada_en,
+    creado_en: fila.creado_en,
+  };
+}
+
+const SELECT_LLAVES = `
+  SELECT l.*, c.nombre_negocio AS cliente_nombre, c.es_admin AS cliente_es_admin, c.es_empresa_gestionada AS cliente_gestionada
+  FROM api_llaves l JOIN clientes c ON c.id = l.cliente_id
+`;
+
+app.get('/api/llaves', (req, res) => {
+  const propio = clienteActual(req);
+  const filas = propio.es_admin
+    ? db.prepare(`${SELECT_LLAVES} ORDER BY l.revocada_en IS NOT NULL, l.creado_en DESC`).all()
+    : db.prepare(`${SELECT_LLAVES} WHERE l.cliente_id = ? ORDER BY l.revocada_en IS NOT NULL, l.creado_en DESC`).all(propio.id);
+  res.json({ llaves: filas.map(serializarLlave), es_admin: !!propio.es_admin });
+});
+
+app.post('/api/llaves', (req, res) => {
+  const objetivo = resolverClienteObjetivo(req, req.body?.cliente_id);
+  if (objetivo.error) return res.status(objetivo.status).json({ error: objetivo.error });
+  const nombre = String(req.body?.nombre || '').trim().slice(0, 80);
+  if (!nombre) return res.status(400).json({ error: 'Ponle un nombre a la llave (ej: "Sistema de la barbería").' });
+  const activas = db.prepare('SELECT COUNT(*) AS n FROM api_llaves WHERE cliente_id = ? AND revocada_en IS NULL').get(objetivo.cliente.id).n;
+  if (activas >= 20) return res.status(409).json({ error: 'Esta cuenta ya tiene 20 llaves activas. Revoca alguna antes de crear otra.' });
+
+  const { llave, token } = crearLlave({ clienteId: objetivo.cliente.id, nombre, creadaPorClienteId: objetivo.propio.id });
+  const fila = db.prepare(`${SELECT_LLAVES} WHERE l.id = ?`).get(llave.id);
+  res.status(201).json({ llave: serializarLlave(fila), token });
+});
+
+app.delete('/api/llaves/:id', (req, res) => {
+  const propio = clienteActual(req);
+  const llave = db.prepare('SELECT * FROM api_llaves WHERE id = ?').get(req.params.id);
+  if (!llave || (llave.cliente_id !== propio.id && !propio.es_admin)) {
+    return res.status(404).json({ error: 'Llave no encontrada' });
+  }
+  db.prepare(`UPDATE api_llaves SET revocada_en = COALESCE(revocada_en, datetime('now')) WHERE id = ?`).run(llave.id);
+  res.json({ ok: true });
+});
 
 // Meta exige una "Valid OAuth Redirect URI" configurada en Facebook
 // Login for Business para el flujo de Embedded Signup, aunque el popup
