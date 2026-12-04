@@ -589,12 +589,18 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_api_llaves_cliente ON api_llaves(cliente_id);
 `);
-agregarColumnaSiFalta('campanas', "origen TEXT NOT NULL DEFAULT 'panel'"); // 'panel' | 'api'
+agregarColumnaSiFalta('campanas', "origen TEXT NOT NULL DEFAULT 'panel'"); // 'panel' | 'api' | 'direct_send'
 agregarColumnaSiFalta('campanas', 'api_llave_id INTEGER');
 agregarColumnaSiFalta('campanas', 'fecha_api TEXT'); // YYYY-MM-DD (Bogotá) de la campaña API del día
 agregarColumnaSiFalta('envios', 'api_llave_id INTEGER');
 agregarColumnaSiFalta('envios', 'referencia_externa TEXT');
+// Direct Send (beta): mensajes utility/authentication sin plantilla propia.
+// Solo el admin, o un cliente al que el admin se lo active. Las campañas
+// de esta sección llevan origen = 'direct_send'.
+agregarColumnaSiFalta('clientes', 'direct_send_habilitado INTEGER NOT NULL DEFAULT 0');
+agregarColumnaSiFalta('envios', 'meta_template_id TEXT'); // plantilla que Meta emparejó o generó
 db.exec(`
+  CREATE INDEX IF NOT EXISTS idx_envios_wa_message_id ON envios(wa_message_id);
   CREATE INDEX IF NOT EXISTS idx_campanas_api ON campanas(api_llave_id, template_nombre, fecha_api);
   CREATE UNIQUE INDEX IF NOT EXISTS idx_envios_api_referencia
     ON envios(api_llave_id, referencia_externa) WHERE referencia_externa IS NOT NULL;
@@ -612,7 +618,7 @@ function sembrarClienteInicial() {
   const hayClientes = db.prepare('SELECT COUNT(*) AS n FROM clientes').get().n > 0;
   if (hayClientes) return;
 
-  const email = process.env.SEED_ADMIN_EMAIL || 'nicolasperdomoliz@gmail.com';
+  const email = process.env.SEED_ADMIN_EMAIL || 'admin@localhost';
   const passwordGenerada = !process.env.BASIC_AUTH_PASS;
   const password = process.env.BASIC_AUTH_PASS || crypto.randomBytes(9).toString('base64url');
   const { hash, salt } = hashPassword(password);

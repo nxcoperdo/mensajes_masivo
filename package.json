@@ -7,7 +7,10 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "dev": "node --watch server.js"
+    "dev": "node --watch server.js",
+    "privado:llave": "node scripts/privado.mjs llave",
+    "privado:cerrar": "node scripts/privado.mjs cerrar",
+    "privado:abrir": "node scripts/privado.mjs abrir"
   },
   "engines": {
     "node": ">=22.5.0"

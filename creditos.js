@@ -67,7 +67,8 @@ export function guardarConfigCreditos({ MARKETING, UTILITY, AUTHENTICATION }) {
 export function costoPorMensaje(categoria, tipoContenido) {
   const cfg = obtenerConfigCreditos();
   if (categoria === 'AUTHENTICATION') return cfg.AUTHENTICATION;
-  const tipo = tipoContenido === 'video' ? 'VIDEO' : tipoContenido === 'image' ? 'IMAGEN' : 'TEXTO';
+  // Un documento en el encabezado (Direct Send) se cobra como imagen.
+  const tipo = tipoContenido === 'video' ? 'VIDEO' : tipoContenido === 'image' || tipoContenido === 'document' ? 'IMAGEN' : 'TEXTO';
   return cfg[categoria]?.[tipo] ?? 0;
 }
 

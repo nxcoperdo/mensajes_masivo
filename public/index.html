@@ -113,6 +113,10 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6" /></svg>
       API
     </button>
+    <button class="tab-btn hidden" data-tab="send-beta" id="tabBtnSendBeta">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8Z" /></svg>
+      Send <span class="badge-beta">beta</span>
+    </button>
     <button class="tab-btn" data-tab="webhook">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z" /></svg>
       Webhook
@@ -193,6 +197,7 @@
                   <th>Plan mensual</th>
                   <th>Créditos</th>
                   <th>Cargar créditos</th>
+                  <th title="Direct Send de Meta: mensajes utility y de código sin plantilla">Send (beta)</th>
                 </tr>
               </thead>
               <tbody id="tablaClientesIndependientes"></tbody>
@@ -1496,6 +1501,224 @@
             Opcionales: <code>encabezado</code> (<code>{"tipo":"image","url":"https://..."}</code>) y
             <code>referencia_externa</code> (ej. el id de la cita): si reintentas con la misma referencia, no se envía dos veces.
           </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== TAB: SEND (BETA) — DIRECT SEND DE META ===================== -->
+    <section id="tab-send-beta" class="tab-panel">
+      <div class="info-note ds-aviso">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d="M12 16v-4M12 8h.01" /></svg>
+        <p>
+          <strong>Send (beta)</strong> usa <em>Direct Send</em> de Meta: mandas mensajes <strong>Utility</strong> (avisos de pedidos, citas, pagos) o
+          <strong>Authentication</strong> (códigos de verificación) <strong>sin crear plantillas</strong>. Meta usa una plantilla que ya tengas o genera una nueva por su cuenta.
+          No sirve para marketing: si Meta detecta mensajes mal clasificados puede frenar o bloquear el envío. Meta también puede retrasar o descartar mensajes por control de ritmo.
+        </p>
+      </div>
+
+      <div class="plantilla-layout">
+        <div class="plantilla-col-form">
+          <div class="card">
+            <div class="section-header">
+              <span class="section-header-badge">1</span>
+              <div>
+                <h3>¿A quién y qué tipo de mensaje?</h3>
+                <p>Hasta 50 teléfonos por envío. Si no escribes el 57, se agrega solo.</p>
+              </div>
+            </div>
+            <div class="ds-grid">
+              <div class="field hidden" id="dsNumeroWrap">
+                <label for="dsNumero">Número que envía</label>
+                <select id="dsNumero"></select>
+              </div>
+              <div class="field">
+                <label for="dsCategoria">Categoría</label>
+                <select id="dsCategoria">
+                  <option value="utility">Utility (avisos y confirmaciones)</option>
+                  <option value="authentication">Authentication (código de verificación, alfa)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="dsTipo">Formato</label>
+                <select id="dsTipo"></select>
+              </div>
+            </div>
+            <div class="field">
+              <label for="dsTelefonos">Teléfonos <span class="campo-requerido">*</span></label>
+              <textarea id="dsTelefonos" rows="3" placeholder="3001234567, 3109876543&#10;(uno por línea o separados por coma)"></textarea>
+              <p class="muted ayuda-pequena" id="dsTelefonosConteo">0 teléfonos</p>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="section-header">
+              <span class="section-header-badge">2</span>
+              <div>
+                <h3>Contenido</h3>
+                <p id="dsContenidoAyuda">Escribe el mensaje tal como quieres que llegue. Sin variables: el texto va completo.</p>
+              </div>
+            </div>
+
+            <div id="dsEncabezadoBloque">
+              <div class="ds-grid">
+                <div class="field">
+                  <label for="dsEncabezadoTipo">Encabezado <span class="muted" style="font-weight:400">(opcional)</span></label>
+                  <select id="dsEncabezadoTipo">
+                    <option value="ninguno">Sin encabezado</option>
+                    <option value="texto">Texto</option>
+                    <option value="image">Imagen (.jpg, .png)</option>
+                    <option value="video">Video (.mp4)</option>
+                    <option value="document">Documento (.pdf)</option>
+                  </select>
+                </div>
+                <div class="field hidden" id="dsEncabezadoTextoWrap">
+                  <label for="dsEncabezadoTexto">Texto del encabezado</label>
+                  <input type="text" id="dsEncabezadoTexto" maxlength="60" />
+                </div>
+              </div>
+              <div class="file-picker hidden" id="dsArchivoWrap">
+                <label for="dsArchivo" class="file-picker-label">Seleccionar archivo</label>
+                <input type="file" id="dsArchivo" class="sr-only" />
+                <span class="file-picker-name" id="dsArchivoNombre">Ningún archivo</span>
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="dsCuerpo">Mensaje <span class="campo-requerido">*</span></label>
+              <textarea id="dsCuerpo" rows="5" maxlength="1024" placeholder="Hola, tu cita en la barbería es mañana a las 3:00 p. m."></textarea>
+              <p class="muted ayuda-pequena contador-caracteres" id="dsCuerpoConteo">0 / 1024</p>
+            </div>
+
+            <div class="field" id="dsPieWrap">
+              <label for="dsPie">Pie <span class="muted" style="font-weight:400">(opcional)</span></label>
+              <input type="text" id="dsPie" maxlength="60" placeholder="Ej: Barbería El Corte" />
+            </div>
+
+            <div id="dsBotonesBloque" class="hidden">
+              <label>Botones de respuesta <span class="muted" style="font-weight:400">(1 a 10, máx. 20 caracteres)</span></label>
+              <div id="dsBotonesLista" class="ds-lista"></div>
+              <button type="button" class="btn btn-sm btn-outline" id="dsAgregarBoton">+ Agregar botón</button>
+            </div>
+
+            <div id="dsCtaBloque" class="hidden ds-grid">
+              <div class="field">
+                <label for="dsCtaTexto">Texto del botón</label>
+                <input type="text" id="dsCtaTexto" maxlength="20" placeholder="Ver pedido" />
+              </div>
+              <div class="field">
+                <label for="dsCtaUrl">Enlace</label>
+                <input type="url" id="dsCtaUrl" placeholder="https://..." />
+              </div>
+            </div>
+
+            <div id="dsOtpBloque" class="hidden">
+              <div class="ds-grid">
+                <div class="field">
+                  <label for="dsOtpCodigo">Código</label>
+                  <input type="text" id="dsOtpCodigo" maxlength="10" placeholder="482193" />
+                </div>
+                <div class="field">
+                  <label for="dsOtpTipo">Tipo de botón</label>
+                  <select id="dsOtpTipo">
+                    <option value="copy_code">Copiar código</option>
+                    <option value="one_tap">Autocompletar con un toque (Android)</option>
+                    <option value="zero_tap">Autocompletar sin tocar (Android)</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="dsOtpExpira">Expira en (minutos)</label>
+                  <input type="number" id="dsOtpExpira" min="1" max="90" placeholder="10" />
+                </div>
+                <div class="field">
+                  <label for="dsOtpTextoBoton">Texto del botón <span class="muted" style="font-weight:400">(opcional)</span></label>
+                  <input type="text" id="dsOtpTextoBoton" maxlength="25" placeholder="Copiar código" />
+                </div>
+              </div>
+              <div id="dsOtpAndroid" class="hidden">
+                <div class="field">
+                  <label for="dsOtpAutofill">Texto de autocompletar <span class="muted" style="font-weight:400">(opcional)</span></label>
+                  <input type="text" id="dsOtpAutofill" maxlength="25" placeholder="Autocompletar" />
+                </div>
+                <div class="field">
+                  <label for="dsOtpApps">Apps Android (una por línea: paquete, hash de firma de 11 caracteres)</label>
+                  <textarea id="dsOtpApps" rows="2" placeholder="com.miempresa.app, K8a%2FAINcGX7"></textarea>
+                </div>
+                <label class="ds-check hidden" id="dsOtpZeroWrap">
+                  <input type="checkbox" id="dsOtpZero" />
+                  Acepto los términos de WhatsApp para entrega automática del código y me hago responsable de que el usuario la espere.
+                </label>
+              </div>
+              <p class="muted ayuda-pequena">El código debe aparecer tal cual dentro del mensaje (ej: «Tu código es 482193»).</p>
+            </div>
+
+            <details class="ds-avanzado">
+              <summary>Opciones avanzadas</summary>
+              <div class="ds-grid">
+                <div class="field" id="dsNombrePlantillaWrap">
+                  <label for="dsNombrePlantilla">Nombre de plantilla <span class="muted" style="font-weight:400">(solo Utility)</span></label>
+                  <input type="text" id="dsNombrePlantilla" maxlength="512" placeholder="recordatorio_cita" />
+                  <p class="muted ayuda-pequena">Meta crea o reusa una plantilla con este nombre exacto. Si no pones nada, Meta la elige.</p>
+                </div>
+                <div class="field">
+                  <label for="dsTtl">Vigencia (segundos)</label>
+                  <input type="number" id="dsTtl" min="30" placeholder="Por defecto de Meta" />
+                  <p class="muted ayuda-pequena" id="dsTtlAyuda">Si no se entrega en este tiempo, se descarta. Utility: 30 a 43200.</p>
+                </div>
+              </div>
+            </details>
+          </div>
+        </div>
+
+        <aside class="plantilla-col-preview" aria-label="Vista previa y envío">
+          <div class="card">
+            <h3 class="preview-titulo">Así lo verá tu cliente <span class="muted" style="font-weight: 400;">(aproximado)</span></h3>
+            <div id="dsPreview" class="wa-preview"></div>
+          </div>
+          <div class="card">
+            <p class="muted ayuda-pequena" id="dsCosto"></p>
+            <button type="button" id="btnDsEnviar" class="btn btn-primary btn-lg btn-bloque">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4Z" /><path d="M22 2 11 13" /></svg>
+              Enviar
+            </button>
+            <div id="dsResultado" class="result-box hidden"></div>
+          </div>
+        </aside>
+      </div>
+
+      <div class="card">
+        <div class="section-header">
+          <span class="section-header-badge">3</span>
+          <div>
+            <h3>Últimos envíos</h3>
+            <p>El estado se actualiza solo cuando WhatsApp confirma la entrega o la lectura.</p>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="tabla">
+            <thead>
+              <tr><th>Fecha</th><th>Mensaje</th><th>Teléfono</th><th>Estado</th><th>Detalle</th></tr>
+            </thead>
+            <tbody id="tablaDsHistorial"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="section-header">
+          <span class="section-header-badge">4</span>
+          <div>
+            <h3>Plantillas que Meta generó</h3>
+            <p>Las que Meta creó automáticamente a partir de tus envíos. No se pueden editar ni borrar.</p>
+          </div>
+        </div>
+        <button type="button" class="btn btn-sm btn-outline" id="btnDsPlantillas">Consultar a Meta</button>
+        <div class="table-wrap" style="margin-top:12px">
+          <table class="tabla">
+            <thead>
+              <tr><th>Nombre</th><th>Categoría</th><th>Estado</th><th>Idioma</th><th>Texto</th></tr>
+            </thead>
+            <tbody id="tablaDsPlantillas"><tr><td colspan="5"><div class="empty-state">Pulsa «Consultar a Meta» para verlas.</div></td></tr></tbody>
+          </table>
         </div>
       </div>
     </section>

@@ -30,6 +30,7 @@ La API conecta cualquier sistema (una agenda de citas, una tienda, un CRM, una a
 15. [Solución de problemas](#15-solución-de-problemas)
 16. [Limitaciones conocidas y siguientes pasos](#16-limitaciones-conocidas-y-siguientes-pasos)
 17. [Historial de cambios](#17-historial-de-cambios)
+18. [Send (beta): Direct Send de Meta](#18-send-beta-direct-send-de-meta)
 
 ---
 
@@ -559,3 +560,30 @@ curl -s -X POST https://<tu-dominio>/api/v1/mensajes \
 | Fecha | Versión | Cambio |
 |---|---|---|
 | 2026-12-02 | v1 | Primera versión: llaves por cuenta, `POST /mensajes`, `GET /mensajes/{id}`, `GET /plantillas`, idempotencia, encabezado por URL y límite por llave. |
+| 2026-12-04 | — | Pestaña **Send (beta)** con Direct Send de Meta, solo desde el panel (ver §18). La API pública v1 no cambia. |
+
+## 18. Send (beta): Direct Send de Meta
+
+**Qué es.** [Direct Send](https://developers.facebook.com/documentation/business-messaging/whatsapp/direct-send) permite mandar mensajes *utility* y *authentication* (alfa) **sin crear plantillas**. Se manda un `text` o `interactive` normal a `POST /{phone_number_id}/messages` con `"category": "utility" | "authentication"`. Meta empareja una plantilla existente o genera una nueva por su cuenta. Requisito: portafolio con límite de 100.000 mensajes o ilimitado. La WABA de Code Repair Tech ya es elegible.
+
+**Quién lo ve.** El admin siempre. Un cliente independiente solo si el admin lo activa en *Empresas → Empresas independientes → Send (beta)* (`clientes.direct_send_habilitado`). Las empresas gestionadas no aplican porque no tienen login. Por ahora **no** está en `/api/v1`.
+
+**Formatos soportados**
+
+- Utility: solo texto; texto con 1 a 10 botones de respuesta; texto con un botón de enlace (`cta_url`).
+- Encabezado (texto, imagen, video o PDF) y pie, opcionales en los dos formatos con botones.
+- Authentication: texto (Meta detecta el código de 4 a 6 dígitos) o botón OTP (`copy_code`, `one_tap`, `zero_tap`).
+- Opciones avanzadas: `direct_send_config.template_name` (solo utility) y `ttl_seconds` (utility 30–43200, authentication 30–900).
+- Pendiente: botones mixtos (enlace + respuesta) y dos botones de enlace. Meta no publica la forma del payload para esos casos.
+
+**Cobro.** Igual que campañas y API. El admin no paga. Al independiente se le descuenta con plan o créditos a tarifa UTILITY o AUTHENTICATION, solo si Meta aceptó el mensaje. Un PDF en el encabezado cuesta lo mismo que una imagen. Si el webhook después reporta `failed`, se reembolsa solo (`reembolsarEnvio`).
+
+**Por dentro**
+
+- `directSend.js`: `validarDirectSend` (reglas y límites de Meta), `armarPayloadDirectSend` y el router `/api/direct-send` (`POST /enviar`, `GET /historial`, `GET /plantillas-generadas`).
+- `whatsapp.js`: `sendDirect`, `listarPlantillasGeneradas` (`GET /{waba}/message_templates?source=AUTO_GENERATED`) y `explicarErrorDirectSend`.
+- Cada envío crea una `campanas` con `origen = 'direct_send'`. El formulario completo se guarda en `parametros_json.direct_send`.
+- Webhook: guarda `template_id` del estado en `envios.meta_template_id`. Traduce los códigos de Direct Send (135000 = descartado por *pacing*, 131064 / 139200 = frenado por mala clasificación). Solo registra en el log los errores asíncronos de `value.errors` (132021 = el nombre de plantilla ya existe fuera de Direct Send).
+- Las respuestas a botones llegan como `type: "button"` (`button.text` / `button.payload`), que el webhook ya guardaba en el chat.
+
+**Errores frecuentes:** `100` = cuenta no elegible o categoría inválida · `131009` = datos OTP inválidos · `131062` = authentication a un id de usuario en vez de teléfono · `131064` / `139200` = Meta frenó Direct Send por mensajes mal clasificados (no mandes marketing como utility).

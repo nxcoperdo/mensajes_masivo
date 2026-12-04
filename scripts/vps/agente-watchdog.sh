@@ -26,7 +26,7 @@ else
     avisar "⚠️ El servidor del agente dejó de responder y lo reinicié automáticamente. Ya funciona."
   elif [ ! -f "$ESTADO" ]; then
     touch "$ESTADO"
-    avisar "🔴 El servidor del agente sigue caído después de reiniciarlo. Hay que revisar el VPS (ssh root@2.25.80.190)."
+    avisar "🔴 El servidor del agente sigue caído después de reiniciarlo. Hay que revisar el VPS por SSH."
   fi
 fi
 # Disco casi lleno: aviso una vez al día

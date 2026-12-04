@@ -5,3 +5,7 @@ data.db-journal
 data.db-wal
 data.db-shm
 public/uploads/
+
+# Documentos privados: solo se sube la versión cifrada (*.md.enc). Ver scripts/privado.mjs
+docs/privado/*.md
+.privado.key

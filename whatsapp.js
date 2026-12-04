@@ -65,7 +65,7 @@ function mensajeErrorMeta(data, status) {
  * @param {string} accessToken   - de `clientes.access_token`
  * @returns {Promise<{ok: boolean, mediaId?: string, error?: string}>}
  */
-export async function subirMedia(buffer, mimetype, phoneNumberId, accessToken) {
+export async function subirMedia(buffer, mimetype, phoneNumberId, accessToken, nombreArchivo = 'imagen') {
   const config = getConfig(phoneNumberId, accessToken);
   if (!config) {
     return { ok: false, error: 'WhatsApp no configurado para este cliente (conecta tu cuenta de WhatsApp Business)' };
@@ -73,7 +73,7 @@ export async function subirMedia(buffer, mimetype, phoneNumberId, accessToken) {
 
   const form = new FormData();
   form.append('messaging_product', 'whatsapp');
-  form.append('file', new Blob([buffer], { type: mimetype }), 'imagen');
+  form.append('file', new Blob([buffer], { type: mimetype }), nombreArchivo);
 
   try {
     const res = await fetch(`${config.base}/media`, {
@@ -239,6 +239,77 @@ export async function sendTextMessage({ to, body, phoneNumberId, accessToken }) 
       return { ok: false, error: mensajeErrorMeta(data, res.status) };
     }
     return { ok: true, messageId: data.messages?.[0]?.id };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+}
+
+// ==================== DIRECT SEND (beta) ====================
+//
+// Mensajes utility/authentication sin plantilla propia: el payload es un
+// text/interactive normal + `category`, y Meta empareja o genera la
+// plantilla por su cuenta. El payload lo arma directSend.js.
+
+/** Explicación en español de los códigos propios de Direct Send. */
+const ERRORES_DIRECT_SEND = {
+  100: 'Meta rechazó la solicitud. Si dice que Direct Send no está habilitado, la cuenta de WhatsApp todavía no es elegible.',
+  131009: 'Los datos del botón de código (OTP) no son válidos para ese tipo de código.',
+  131062: 'Los mensajes de autenticación solo se pueden mandar a un número de teléfono.',
+  131064: 'Meta frenó Direct Send utility hasta la próxima ventana de 24 h porque clasificó mal algunos mensajes (no eran realmente utility).',
+  139200: 'Meta bloqueó el acceso a Direct Send en esta cuenta por mensajes mal clasificados.',
+  135000: 'Meta descartó el mensaje por control de ritmo (pacing) del portafolio.',
+  132021: 'Ya existe una plantilla con ese nombre creada fuera de Direct Send. Usa otro nombre.',
+  132015: 'La plantilla que Meta emparejó está pausada por baja calidad.',
+};
+
+export function explicarErrorDirectSend(codigo) {
+  return ERRORES_DIRECT_SEND[Number(codigo)] || null;
+}
+
+/**
+ * Manda un payload Direct Send ya armado (ver directSend.js). Devuelve
+ * lo mismo que sendTemplate: { ok, messageId } o { ok:false, error, codigo }.
+ */
+export async function sendDirect({ payload, phoneNumberId, accessToken }) {
+  const config = getConfig(phoneNumberId, accessToken);
+  if (!config) {
+    return { ok: false, error: 'WhatsApp no configurado para este número' };
+  }
+  try {
+    const res = await fetch(`${config.base}/messages`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${config.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      const codigo = data.error?.code;
+      const explicacion = explicarErrorDirectSend(codigo);
+      const tecnico = mensajeErrorMeta(data, res.status);
+      return { ok: false, codigo, error: explicacion ? `${explicacion} (${tecnico})` : tecnico };
+    }
+    return { ok: true, messageId: data.messages?.[0]?.id };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+}
+
+/**
+ * Plantillas que Meta generó solo a partir de envíos Direct Send
+ * (`source=AUTO_GENERATED`). Usa la WABA, no el número.
+ */
+export async function listarPlantillasGeneradas({ wabaId, accessToken }) {
+  if (!wabaId || !accessToken) return { ok: false, error: 'Falta la WABA o el token de este número' };
+  const apiVersion = process.env.WHATSAPP_API_VERSION || 'v20.0';
+  const url = new URL(`https://graph.facebook.com/${apiVersion}/${wabaId}/message_templates`);
+  url.searchParams.set('source', 'AUTO_GENERATED');
+  url.searchParams.set('fields', 'id,name,status,category,correct_category,language,components');
+  url.searchParams.set('limit', '100');
+  try {
+    const res = await fetch(url, { headers: { Authorization: `Bearer ${accessToken}` } });
+    const data = await res.json();
+    if (!res.ok) return { ok: false, error: mensajeErrorMeta(data, res.status) };
+    return { ok: true, plantillas: data.data || [] };
   } catch (err) {
     return { ok: false, error: err.message };
   }

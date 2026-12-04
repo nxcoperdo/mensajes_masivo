@@ -12,7 +12,7 @@ import { hashPassword, verifyPassword } from './auth.js';
 import { parseCsv } from './csv.js';
 import { parsearFechaEnvio, analizarFechaEnvio, esColumnaFechaEnvio } from './fechas.js';
 import { parseExcel } from './excel.js';
-import { sendTextMessage, subirMedia, normalizePhone, isWhatsAppConfigured } from './whatsapp.js';
+import { sendTextMessage, subirMedia, normalizePhone, isWhatsAppConfigured, explicarErrorDirectSend } from './whatsapp.js';
 import { normalizarVideoWhatsApp, MAX_VIDEO_BYTES } from './video.js';
 import { procesarCampana, validarParametrosDef, particionarPorParametros, reembolsarEnvio } from './campanas.js';
 import { iniciarScheduler } from './scheduler.js';
@@ -37,6 +37,7 @@ import {
 import { buscarNegocios } from './leads.js';
 import { crearRouterAgente, alRecibirMensaje, esDuenoAgente } from './agente/index.js';
 import { crearRouterApi, crearLlave } from './api.js';
+import { crearRouterDirectSend } from './directSend.js';
 import {
   calcularResumen,
   calcularCotizacion,
@@ -281,6 +282,8 @@ app.get('/api/auth/yo', (req, res) => {
 
 app.use('/api/agente', crearRouterAgente());
 app.use('/api/v1', crearRouterApi());
+// Send (beta): Direct Send de Meta. Solo admin o clientes que el admin habilite.
+app.use('/api/direct-send', crearRouterDirectSend({ clienteActual }));
 
 // ==================== LLAVES DE LA API PÚBLICA ====================
 //
@@ -379,6 +382,7 @@ app.get('/api/config', (req, res) => {
       nombre_negocio: cliente.nombre_negocio,
       estado: cliente.estado,
       es_admin: Boolean(cliente.es_admin),
+      direct_send: Boolean(cliente.es_admin || cliente.direct_send_habilitado),
     },
     // Estricto (sin el fallback al .env global que tiene whatsapp.js para
     // desarrollo local) — acá nos interesa si ESTE cliente ya conectó.
@@ -1583,6 +1587,7 @@ function serializarClienteIndependiente(cliente) {
     whatsapp_conectado: Boolean(cliente.phone_number_id && cliente.access_token),
     phone_number_id: cliente.phone_number_id,
     creditos: cliente.creditos,
+    direct_send_habilitado: Boolean(cliente.direct_send_habilitado),
     plan_id: cliente.plan_id || null,
     plan_nombre: plan?.nombre || null,
     plan_mensajes_mes: plan?.mensajes_mes || null,
@@ -1602,6 +1607,21 @@ app.get('/api/admin/clientes-independientes', (req, res) => {
     .all()
     .filter(esClienteIndependiente);
   res.json({ clientes: clientes.map(serializarClienteIndependiente) });
+});
+
+/** Activa o desactiva la sección Send (beta) (Direct Send) para un cliente. */
+app.patch('/api/admin/clientes-independientes/:id/direct-send', (req, res) => {
+  const propio = clienteActual(req);
+  if (!propio.es_admin) {
+    return res.status(403).json({ error: 'No tienes permiso para cambiar esto' });
+  }
+  const objetivo = db.prepare('SELECT * FROM clientes WHERE id = ?').get(Number(req.params.id));
+  if (!objetivo || !esClienteIndependiente(objetivo)) {
+    return res.status(404).json({ error: 'Cliente no encontrado' });
+  }
+  const habilitado = req.body?.habilitado === true ? 1 : 0;
+  db.prepare('UPDATE clientes SET direct_send_habilitado = ? WHERE id = ?').run(habilitado, objetivo.id);
+  res.json({ ok: true, direct_send_habilitado: Boolean(habilitado) });
 });
 
 app.patch('/api/admin/clientes-independientes/:id/numero', (req, res) => {
@@ -2505,10 +2525,25 @@ function procesarWebhookWhatsApp(body) {
         alRecibirMensaje({ clienteIds: destinatarios, phoneNumberId, msg, texto: extraerTextoMensaje(msg), nombrePerfil: nombresPerfil[telefono] || null });
       }
 
+      // Errores asíncronos (ej. Direct Send no pudo crear la plantilla con el
+      // nombre pedido: 132021 / 131000). Llegan sin id de mensaje: solo log.
+      for (const errorMeta of valor.errors || []) {
+        console.warn(`[webhook] error asíncrono de Meta (${phoneNumberId}): ${errorMeta.code} ${errorMeta.title || ''} ${errorMeta.error_data?.details || ''}`);
+      }
+
       for (const estado of valor.statuses || []) {
         const nuevoEstado = MAPA_ESTADOS_META[estado.status];
         if (!nuevoEstado || !estado.id) continue;
-        const error = estado.errors?.[0]?.title || null;
+        const errMeta = estado.errors?.[0];
+        let error = errMeta?.title || null;
+        // Direct Send: códigos propios (ej. 135000 = descartado por pacing) con explicación en español.
+        if (errMeta?.code && explicarErrorDirectSend(errMeta.code)) {
+          error = `${explicarErrorDirectSend(errMeta.code)} (código ${errMeta.code})`;
+        }
+        // Direct Send agrega el id de la plantilla que Meta emparejó o generó.
+        if (estado.template_id) {
+          db.prepare('UPDATE envios SET meta_template_id = ? WHERE wa_message_id = ? AND meta_template_id IS NULL').run(String(estado.template_id), estado.id);
+        }
         aplicarEstadoSiCorresponde('envios', estado.id, nuevoEstado, error);
         aplicarEstadoSiCorresponde('mensajes', estado.id, nuevoEstado, error);
       }

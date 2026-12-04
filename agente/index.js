@@ -80,7 +80,11 @@ const NOMBRE_PRODUCTO = { web: 'Web/software', daemon: 'Daemon Leads', golazo: '
 const CAMPOS_CONTACTO = ['nombre', 'negocio', 'ciudad', 'necesidad', 'presupuesto', 'urgencia', 'estado', 'modo', 'resumen', 'producto', 'tipo_consulta'];
 
 export function emailDuenoAgente() {
-  return (process.env.AGENTE_EMAIL || 'nicolasperdomoliz@gmail.com').trim().toLowerCase();
+  // Sin AGENTE_EMAIL, el dueño es el primer admin de la instalación.
+  const email = process.env.AGENTE_EMAIL
+    || db.prepare('SELECT email FROM clientes WHERE es_admin = 1 ORDER BY id LIMIT 1').get()?.email
+    || '';
+  return email.trim().toLowerCase();
 }
 
 export function esDuenoAgente(cliente) {

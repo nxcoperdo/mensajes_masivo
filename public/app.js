@@ -97,6 +97,9 @@ document.querySelectorAll('.tab-btn').forEach((btn) => {
     if (btn.dataset.tab === 'encuestas') {
       cargarEncuestas();
     }
+    if (btn.dataset.tab === 'send-beta') {
+      iniciarSendBeta();
+    }
     if (btn.dataset.tab === 'leads') {
       cargarLeads();
     }
@@ -169,6 +172,10 @@ async function cargarConfig() {
       document.getElementById('avisoConectarPlantillas').classList.remove('hidden');
       cargarMisPlantillas();
       return false;
+    }
+
+    if (data.cliente.direct_send) {
+      document.getElementById('tabBtnSendBeta').classList.remove('hidden');
     }
 
     if (data.cliente.es_admin) {
@@ -1063,7 +1070,7 @@ async function cargarClientesIndependientes() {
   document.getElementById('totalClientesIndependientes').textContent = data.clientes.length;
 
   if (data.clientes.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="6"><div class="empty-state">Todavía no hay cuentas registradas por su cuenta.</div></td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="7"><div class="empty-state">Todavía no hay cuentas registradas por su cuenta.</div></td></tr>`;
     return;
   }
 
@@ -1090,8 +1097,29 @@ async function cargarClientesIndependientes() {
           <button type="submit" class="btn btn-sm btn-outline">Cargar</button>
         </form>
       </td>
+      <td>
+        <label class="ds-check" style="margin:0">
+          <input type="checkbox" data-independiente-ds="${c.id}" ${c.direct_send_habilitado ? 'checked' : ''} />
+          Activa
+        </label>
+      </td>
     </tr>
   `).join('');
+
+  tbody.querySelectorAll('[data-independiente-ds]').forEach((chk) => {
+    chk.addEventListener('change', async (e) => {
+      const res2 = await fetch(`/api/admin/clientes-independientes/${e.target.dataset.independienteDs}/direct-send`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ habilitado: e.target.checked }),
+      });
+      if (!res2.ok) {
+        const errData = await res2.json().catch(() => ({}));
+        alert(errData.error || 'No se pudo cambiar Send (beta)');
+        e.target.checked = !e.target.checked;
+      }
+    });
+  });
 
   tbody.querySelectorAll('[data-independiente-numero]').forEach((sel) => {
     sel.addEventListener('change', async (e) => {
@@ -2625,7 +2653,7 @@ function renderCampanas() {
     tr.innerHTML = `
       <td><input type="checkbox" data-campana="${c.id}" ${checked} aria-label="Seleccionar campaña ${c.id}" /></td>
       <td>${c.id}</td>
-      <td>${escapeHtml(c.template_nombre)}${c.origen === 'api' ? ' <span class="badge badge-api" title="Enviada por la API">API</span>' : ''}</td>
+      <td>${escapeHtml(c.template_nombre)}${c.origen === 'api' ? ' <span class="badge badge-api" title="Enviada por la API">API</span>' : c.origen === 'direct_send' ? ' <span class="badge badge-api" title="Enviada desde Send (beta)">Send beta</span>' : ''}</td>
       <td>${formatearFechaHora(c.creado_en)}</td>
       <td>
         <span class="estado-pill estado-${c.estado}">${c.estado}${c.recurrente_mensual ? ' 🔁' : ''}</span>
@@ -4982,3 +5010,303 @@ document.getElementById('tablaLlavesApi').addEventListener('click', async (e) =>
   cargarConversaciones();
   setInterval(cargarConversaciones, 10000); // refresco periódico para el badge de "no leídos" en la pestaña
 })();
+
+// ==================== SEND (BETA) — DIRECT SEND DE META ====================
+//
+// Mensajes utility / authentication sin plantilla propia (ver directSend.js
+// en el backend). Visible solo para el admin o para clientes a los que el
+// admin se la active desde Empresas > Empresas independientes.
+
+let dsIniciado = false;
+let dsBotones = ['Confirmar', 'Reprogramar'];
+let dsEnviando = false;
+
+const DS_FORMATOS = {
+  utility: [
+    ['texto', 'Solo texto'],
+    ['botones', 'Texto con botones de respuesta'],
+    ['cta', 'Texto con botón de enlace'],
+  ],
+  authentication: [
+    ['otp', 'Código con botón (OTP)'],
+    ['texto', 'Solo texto (Meta detecta el código)'],
+  ],
+};
+
+const dsEl = (id) => document.getElementById(id);
+
+function dsTelefonos() {
+  return dsEl('dsTelefonos').value.split(/[\n,;]+/).map((t) => t.trim()).filter(Boolean);
+}
+
+function dsLeerApps() {
+  return dsEl('dsOtpApps').value.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
+    const [package_name, signature_hash] = l.split(',').map((p) => (p || '').trim());
+    return { package_name, signature_hash };
+  });
+}
+
+/** Lo que se manda al backend (mismo formato que valida directSend.js). */
+function dsLeerFormulario() {
+  const categoria = dsEl('dsCategoria').value;
+  const tipo = dsEl('dsTipo').value;
+  const admiteEncabezado = categoria === 'utility' && tipo !== 'texto';
+  const encTipo = admiteEncabezado ? dsEl('dsEncabezadoTipo').value : 'ninguno';
+  const datos = {
+    categoria,
+    tipo,
+    cuerpo: dsEl('dsCuerpo').value,
+    encabezado: { tipo: encTipo, texto: encTipo === 'texto' ? dsEl('dsEncabezadoTexto').value : null },
+    pie: admiteEncabezado ? dsEl('dsPie').value : '',
+    telefonos: dsTelefonos(),
+    ttl_segundos: dsEl('dsTtl').value || null,
+    nombre_plantilla: categoria === 'utility' ? dsEl('dsNombrePlantilla').value.trim() : '',
+  };
+  if (esClienteAdmin && dsEl('dsNumero').value) datos.numero_id = dsEl('dsNumero').value;
+  if (tipo === 'botones') datos.botones = dsBotones.map((titulo) => ({ titulo }));
+  if (tipo === 'cta') datos.cta = { texto: dsEl('dsCtaTexto').value, url: dsEl('dsCtaUrl').value };
+  if (tipo === 'otp') {
+    const otpTipo = dsEl('dsOtpTipo').value;
+    datos.otp = {
+      codigo: dsEl('dsOtpCodigo').value.trim(),
+      tipo: otpTipo,
+      texto_boton: dsEl('dsOtpTextoBoton').value,
+      expira_min: dsEl('dsOtpExpira').value || null,
+    };
+    if (otpTipo !== 'copy_code') {
+      datos.otp.autofill_texto = dsEl('dsOtpAutofill').value;
+      datos.otp.apps = dsLeerApps();
+      if (otpTipo === 'zero_tap') datos.otp.acepta_zero_tap = dsEl('dsOtpZero').checked;
+    }
+  }
+  return datos;
+}
+
+function dsRenderFormatos() {
+  const categoria = dsEl('dsCategoria').value;
+  const actual = dsEl('dsTipo').value;
+  dsEl('dsTipo').innerHTML = DS_FORMATOS[categoria].map(([v, t]) => `<option value="${v}">${t}</option>`).join('');
+  if (DS_FORMATOS[categoria].some(([v]) => v === actual)) dsEl('dsTipo').value = actual;
+}
+
+function dsRenderBotones() {
+  const lista = dsEl('dsBotonesLista');
+  lista.innerHTML = dsBotones.map((t, i) => `
+    <div class="ds-fila-boton">
+      <input type="text" maxlength="20" value="${escapeHtml(t)}" data-ds-boton="${i}" aria-label="Botón ${i + 1}" />
+      <button type="button" class="btn btn-sm btn-outline" data-ds-quitar="${i}" aria-label="Quitar botón ${i + 1}">${ICONO_ELIMINAR}</button>
+    </div>`).join('');
+  dsEl('dsAgregarBoton').disabled = dsBotones.length >= 10;
+}
+
+/** Muestra/oculta bloques según categoría, formato y encabezado. */
+function dsActualizarVisibilidad() {
+  const categoria = dsEl('dsCategoria').value;
+  const tipo = dsEl('dsTipo').value;
+  const admiteEncabezado = categoria === 'utility' && tipo !== 'texto';
+  const encTipo = dsEl('dsEncabezadoTipo').value;
+  dsEl('dsEncabezadoBloque').classList.toggle('hidden', !admiteEncabezado);
+  dsEl('dsPieWrap').classList.toggle('hidden', !admiteEncabezado);
+  dsEl('dsEncabezadoTextoWrap').classList.toggle('hidden', encTipo !== 'texto');
+  dsEl('dsArchivoWrap').classList.toggle('hidden', !['image', 'video', 'document'].includes(encTipo));
+  dsEl('dsArchivo').accept = { image: '.jpg,.jpeg,.png', video: '.mp4,.3gp', document: '.pdf' }[encTipo] || '';
+  dsEl('dsBotonesBloque').classList.toggle('hidden', tipo !== 'botones');
+  dsEl('dsCtaBloque').classList.toggle('hidden', tipo !== 'cta');
+  dsEl('dsOtpBloque').classList.toggle('hidden', tipo !== 'otp');
+  const otpTipo = dsEl('dsOtpTipo').value;
+  dsEl('dsOtpAndroid').classList.toggle('hidden', otpTipo === 'copy_code');
+  dsEl('dsOtpZeroWrap').classList.toggle('hidden', otpTipo !== 'zero_tap');
+  dsEl('dsNombrePlantillaWrap').classList.toggle('hidden', categoria !== 'utility');
+  dsEl('dsTtlAyuda').textContent = `Si no se entrega en este tiempo, se descarta. ${categoria === 'utility' ? 'Utility: 30 a 43200' : 'Authentication: 30 a 900'}.`;
+  dsEl('dsContenidoAyuda').textContent = categoria === 'authentication'
+    ? 'Incluye el código dentro del mensaje. Meta lo muestra con un botón para copiarlo o autocompletarlo.'
+    : 'Escribe el mensaje tal como quieres que llegue. Sin variables: el texto va completo.';
+}
+
+function dsRenderPreview() {
+  const d = dsLeerFormulario();
+  const partes = [];
+  if (d.encabezado.tipo === 'texto' && d.encabezado.texto) {
+    partes.push(`<div class="wa-header-texto">${escapeHtml(d.encabezado.texto)}</div>`);
+  } else if (['image', 'video', 'document'].includes(d.encabezado.tipo)) {
+    const nombre = dsEl('dsArchivo').files[0]?.name;
+    const etiqueta = { image: 'Imagen', video: 'Video', document: 'Documento' }[d.encabezado.tipo];
+    partes.push(`<div class="wa-header-vacio">${etiqueta}${nombre ? `: ${escapeHtml(nombre)}` : ' (sin elegir)'}</div>`);
+  }
+  partes.push(d.cuerpo.trim()
+    ? `<div class="wa-cuerpo">${escapeHtml(d.cuerpo)}</div>`
+    : '<div class="wa-cuerpo wa-vacio">Escribe el mensaje…</div>');
+  if (d.pie) partes.push(`<div class="wa-pie">${escapeHtml(d.pie)}</div>`);
+  partes.push('<div class="wa-hora">ahora</div>');
+
+  let botones = [];
+  if (d.tipo === 'botones') botones = dsBotones.filter((t) => t.trim()).map((t) => escapeHtml(t));
+  if (d.tipo === 'cta') botones = [`↗ ${escapeHtml(d.cta.texto || 'Botón de enlace')}`];
+  if (d.tipo === 'otp') {
+    const etiqueta = d.otp.tipo === 'copy_code' ? (d.otp.texto_boton || 'Copiar código') : (d.otp.autofill_texto || 'Autocompletar');
+    botones = [escapeHtml(etiqueta)];
+  }
+  if (d.categoria === 'authentication' && d.tipo === 'texto' && /\b\d{4,6}\b/.test(d.cuerpo)) botones = ['Copiar código'];
+
+  dsEl('dsPreview').innerHTML = `
+    <div class="wa-chat">
+      <div class="wa-burbuja">${partes.join('')}</div>
+      ${botones.length ? `<div class="wa-botones">${botones.map((b) => `<div class="wa-boton">${b}</div>`).join('')}</div>` : ''}
+    </div>`;
+
+  const n = d.telefonos.length;
+  dsEl('dsTelefonosConteo').textContent = `${n} ${n === 1 ? 'teléfono' : 'teléfonos'}${n > 50 ? ' (máximo 50)' : ''}`;
+  dsEl('dsCuerpoConteo').textContent = `${d.cuerpo.length} / 1024`;
+  dsRenderCosto(d);
+}
+
+function dsRenderCosto(d) {
+  const n = d.telefonos.length || 1;
+  const caja = dsEl('dsCosto');
+  if (esClienteAdmin) {
+    caja.textContent = 'Envíos internos: no se cobran.';
+  } else if (misPlan?.aplica) {
+    caja.textContent = `Usa ${n} ${n === 1 ? 'mensaje' : 'mensajes'} de tu plan.`;
+  } else if (misCreditos?.aplica) {
+    const c = misCreditos.costos;
+    const enc = d.encabezado.tipo;
+    const unitario = d.categoria === 'authentication'
+      ? c.AUTHENTICATION
+      : c.UTILITY[enc === 'video' ? 'VIDEO' : enc === 'image' || enc === 'document' ? 'IMAGEN' : 'TEXTO'];
+    caja.textContent = `Costo estimado: $${(unitario * n).toLocaleString('es-CO')} COP (${n} × $${unitario.toLocaleString('es-CO')}). Si WhatsApp lo rechaza, no se cobra.`;
+  } else {
+    caja.textContent = '';
+  }
+}
+
+async function dsCargarNumeros() {
+  if (!esClienteAdmin) return;
+  await cargarNumerosParaSolicitudes();
+  dsEl('dsNumeroWrap').classList.remove('hidden');
+  dsEl('dsNumero').innerHTML = numerosAdminCache
+    .map((n) => `<option value="${n.id}">${escapeHtml(n.etiqueta || n.phone_number_id)}</option>`).join('')
+    || '<option value="">Número activo de la cuenta</option>';
+}
+
+const DS_ESTADOS = { enviando: 'Enviando', enviado: 'Enviado', entregado: 'Entregado', leido: 'Leído', fallido: 'Fallido' };
+
+async function dsCargarHistorial() {
+  const res = await fetch('/api/direct-send/historial');
+  if (!res.ok) return;
+  const { envios } = await res.json();
+  const filas = [];
+  for (const e of envios) {
+    for (const m of e.mensajes) {
+      filas.push(`
+        <tr>
+          <td>${formatearFechaHora(e.creado_en)}</td>
+          <td><strong>${escapeHtml(e.etiqueta)}</strong><div class="ds-cuerpo-celda">${escapeHtml((e.cuerpo || '').slice(0, 120))}</div></td>
+          <td>${escapeHtml(m.telefono)}</td>
+          <td><span class="estado-pill estado-${escapeHtml(m.estado)}">${DS_ESTADOS[m.estado] || escapeHtml(m.estado)}</span></td>
+          <td>${m.error ? `<div class="ds-error">${escapeHtml(m.error)}</div>` : m.meta_template_id ? `<span class="muted">Plantilla Meta ${escapeHtml(m.meta_template_id)}</span>` : '—'}</td>
+        </tr>`);
+    }
+  }
+  dsEl('tablaDsHistorial').innerHTML = filas.join('') || '<tr><td colspan="5"><div class="empty-state">Todavía no has hecho envíos desde aquí.</div></td></tr>';
+}
+
+async function dsCargarPlantillas() {
+  const tbody = dsEl('tablaDsPlantillas');
+  tbody.innerHTML = '<tr><td colspan="5"><div class="empty-state">Consultando a Meta…</div></td></tr>';
+  const qs = esClienteAdmin && dsEl('dsNumero').value ? `?numero_id=${encodeURIComponent(dsEl('dsNumero').value)}` : '';
+  const res = await fetch(`/api/direct-send/plantillas-generadas${qs}`);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    tbody.innerHTML = `<tr><td colspan="5"><div class="empty-state">${escapeHtml(data.error || 'No se pudo consultar a Meta.')}</div></td></tr>`;
+    return;
+  }
+  tbody.innerHTML = data.plantillas.map((p) => {
+    const cuerpo = (p.components || []).find((c) => c.type === 'BODY')?.text || '';
+    const cat = p.correct_category && p.correct_category !== p.category ? `${p.category} → ${p.correct_category}` : p.category;
+    return `<tr>
+      <td>${escapeHtml(p.name)}</td>
+      <td>${escapeHtml(cat || '—')}</td>
+      <td>${escapeHtml(p.status || '—')}</td>
+      <td>${escapeHtml(p.language || '—')}</td>
+      <td><div class="ds-cuerpo-celda">${escapeHtml(cuerpo.slice(0, 160))}</div></td>
+    </tr>`;
+  }).join('') || '<tr><td colspan="5"><div class="empty-state">Meta todavía no ha generado plantillas para esta cuenta.</div></td></tr>';
+}
+
+async function dsEnviar() {
+  if (dsEnviando) return;
+  const datos = dsLeerFormulario();
+  const caja = dsEl('dsResultado');
+  if (!datos.telefonos.length) {
+    caja.className = 'result-box error';
+    caja.textContent = 'Agrega al menos un teléfono.';
+    return;
+  }
+  const fd = new FormData();
+  fd.append('datos', JSON.stringify(datos));
+  const archivo = dsEl('dsArchivo').files[0];
+  if (archivo && ['image', 'video', 'document'].includes(datos.encabezado.tipo)) fd.append('archivo', archivo);
+
+  dsEnviando = true;
+  const btn = dsEl('btnDsEnviar');
+  btn.disabled = true;
+  caja.className = 'result-box';
+  caja.textContent = `Enviando a ${datos.telefonos.length} ${datos.telefonos.length === 1 ? 'teléfono' : 'teléfonos'}…`;
+  try {
+    const res = await fetch('/api/direct-send/enviar', { method: 'POST', body: fd });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok && !data.resultados) {
+      caja.className = 'result-box error';
+      caja.textContent = data.error || 'No se pudo enviar.';
+      return;
+    }
+    const fallidos = data.resultados.filter((r) => !r.ok);
+    caja.className = `result-box ${fallidos.length ? (data.enviados ? '' : 'error') : 'ok'}`;
+    caja.innerHTML = `<div><strong>${data.enviados} enviado${data.enviados === 1 ? '' : 's'}</strong>${fallidos.length ? `, ${fallidos.length} con error:` : '. WhatsApp los está entregando.'}`
+      + (fallidos.length ? `<ul>${fallidos.slice(0, 5).map((f) => `<li>${escapeHtml(f.telefono)}: ${escapeHtml(f.error)}</li>`).join('')}</ul>` : '') + '</div>';
+    dsCargarHistorial();
+    if (!esClienteAdmin) {
+      if (misPlan?.aplica) cargarMiPlan(); else cargarMisCreditos();
+    }
+  } finally {
+    dsEnviando = false;
+    btn.disabled = false;
+  }
+}
+
+async function iniciarSendBeta() {
+  if (!dsIniciado) {
+    dsIniciado = true;
+    dsRenderFormatos();
+    dsRenderBotones();
+    dsEl('dsCategoria').addEventListener('change', () => { dsRenderFormatos(); dsActualizarVisibilidad(); dsRenderPreview(); });
+    ['dsTipo', 'dsEncabezadoTipo', 'dsOtpTipo'].forEach((id) => dsEl(id).addEventListener('change', () => { dsActualizarVisibilidad(); dsRenderPreview(); }));
+    dsEl('tab-send-beta').addEventListener('input', dsRenderPreview);
+    dsEl('dsArchivo').addEventListener('change', () => {
+      dsEl('dsArchivoNombre').textContent = dsEl('dsArchivo').files[0]?.name || 'Ningún archivo';
+      dsRenderPreview();
+    });
+    dsEl('dsBotonesLista').addEventListener('input', (e) => {
+      if (e.target.dataset.dsBoton != null) dsBotones[Number(e.target.dataset.dsBoton)] = e.target.value;
+    });
+    dsEl('dsBotonesLista').addEventListener('click', (e) => {
+      const quitar = e.target.closest('[data-ds-quitar]');
+      if (!quitar) return;
+      dsBotones.splice(Number(quitar.dataset.dsQuitar), 1);
+      dsRenderBotones();
+      dsRenderPreview();
+    });
+    dsEl('dsAgregarBoton').addEventListener('click', () => {
+      if (dsBotones.length >= 10) return;
+      dsBotones.push('');
+      dsRenderBotones();
+      dsEl('dsBotonesLista').querySelector(`[data-ds-boton="${dsBotones.length - 1}"]`)?.focus();
+    });
+    dsEl('btnDsEnviar').addEventListener('click', dsEnviar);
+    dsEl('btnDsPlantillas').addEventListener('click', dsCargarPlantillas);
+    await dsCargarNumeros();
+  }
+  dsActualizarVisibilidad();
+  dsRenderPreview();
+  dsCargarHistorial();
+}
