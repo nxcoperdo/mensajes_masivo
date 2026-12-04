@@ -141,6 +141,7 @@ Cada mensaje que WhatsApp acepta se cobra a la cuenta dueña de la llave, igual 
 | `encabezado` | object | Solo si la plantilla tiene encabezado de imagen o video | `{ "tipo": "image" \| "video", "url": "https://..." }`. Ver más abajo. |
 | `referencia_externa` | string | No (recomendado) | Tu propio identificador, por ejemplo `cita-8812`, de hasta 120 caracteres. Evita envíos duplicados. Ver [Idempotencia](#7-idempotencia-y-reintentos). |
 | `categoria` | string | Casi nunca | `MARKETING`, `UTILITY` o `AUTHENTICATION`. Solo hace falta si la plantilla **no** se solicitó desde el panel de Daemon Leads, para poder calcular el costo. |
+| `boton_url` | string | Plantillas con botón de URL dinámica | Valor de la variable del botón. Las plantillas de `AUTHENTICATION` siempre traen el botón "Copiar código": si no lo envías, se usa el primer parámetro (el código). |
 | `numero_id` | integer | No | Para cuentas con varios números: el id del número desde el que sale el mensaje. Por defecto, el número activo de la cuenta. |
 
 **Encabezado con imagen o video**

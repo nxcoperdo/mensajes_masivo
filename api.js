@@ -248,6 +248,8 @@ export function crearRouterApi() {
     const vacio = parametros.findIndex((p) => !p);
     if (vacio !== -1) return error(res, 400, 'parametro_vacio', `El parámetro {{${vacio + 1}}} está vacío. WhatsApp no acepta variables vacías.`);
     const referencia = body.referencia_externa == null ? null : String(body.referencia_externa).trim().slice(0, 120) || null;
+    // Variable del botón de URL dinámica (p. ej. "Copiar código" de las plantillas de autenticación)
+    const botonUrl = body.boton_url == null ? null : String(body.boton_url).trim() || null;
 
     let encabezado = null;
     if (body.encabezado) {
@@ -287,6 +289,7 @@ export function crearRouterApi() {
       )
       .get(cliente.id, plantilla);
     const idiomaFinal = idioma || registrada?.idioma || 'es';
+    const esAutenticacion = String(registrada?.categoria || body.categoria || '').toUpperCase() === 'AUTHENTICATION';
 
     // ---- Cobro: solo clientes independientes (admin = interna, gestionada = factura) ----
     let categoria = null;
@@ -349,6 +352,9 @@ export function crearRouterApi() {
       accessToken,
       headerMediaId,
       headerMediaTipo: encabezado?.tipo,
+      // Las plantillas de autenticación traen siempre el botón "Copiar código":
+      // si no mandan boton_url, va el mismo código del cuerpo ({{1}}).
+      urlButtonParam: botonUrl ?? (esAutenticacion ? parametros[0] : null),
     });
 
     db.prepare('UPDATE envios SET estado = ?, error = ?, wa_message_id = ? WHERE id = ?').run(

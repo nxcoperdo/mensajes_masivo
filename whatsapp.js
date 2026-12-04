@@ -116,9 +116,14 @@ export async function subirMedia(buffer, mimetype, phoneNumberId, accessToken) {
  *   encuestas no).
  * @param {string|number} [params.flowButtonIndex] - posición del botón
  *   de Flow en la plantilla (default '0').
+ * @param {string} [params.urlButtonParam] - valor de la variable de un botón
+ *   de URL dinámica. Las plantillas de AUTHENTICATION siempre traen uno
+ *   ("Copiar código") y Meta rechaza el envío sin él (error 131008):
+ *   ahí va el mismo código del cuerpo.
+ * @param {string|number} [params.urlButtonIndex] - posición de ese botón (default '0').
  * @returns {Promise<{ok: boolean, messageId?: string, error?: string}>}
  */
-export async function sendTemplate({ to, template, languageCode, parameters = [], phoneNumberId, accessToken, headerMediaId, headerMediaTipo, flowButton, flowToken, flowActionData, flowButtonIndex }) {
+export async function sendTemplate({ to, template, languageCode, parameters = [], phoneNumberId, accessToken, headerMediaId, headerMediaTipo, flowButton, flowToken, flowActionData, flowButtonIndex, urlButtonParam, urlButtonIndex }) {
   const config = getConfig(phoneNumberId, accessToken);
   if (!config) {
     return { ok: false, error: 'WhatsApp no configurado para este cliente (conecta tu cuenta de WhatsApp Business)' };
@@ -147,6 +152,15 @@ export async function sendTemplate({ to, template, languageCode, parameters = []
       sub_type: 'flow',
       index: String(flowButtonIndex ?? '0'),
       parameters: [{ type: 'action', action }],
+    });
+  }
+
+  if (urlButtonParam != null && String(urlButtonParam) !== '') {
+    components.push({
+      type: 'button',
+      sub_type: 'url',
+      index: String(urlButtonIndex ?? '0'),
+      parameters: [{ type: 'text', text: String(urlButtonParam) }],
     });
   }
 
