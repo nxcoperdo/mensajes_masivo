@@ -15,7 +15,7 @@ const TOOLS = [
         necesidad: { type: 'string', description: 'Qué quiere resolver y qué solución le sirve' },
         presupuesto: { type: 'string', description: 'Presupuesto aproximado, tal como lo dijo' },
         urgencia: { type: 'string', description: 'Para cuándo lo necesita' },
-        producto: { type: 'string', enum: ['web', 'daemon', 'golazo', 'otro'], description: 'Producto de la consulta: web (páginas/software a la medida), daemon (Daemon Leads, mensajería masiva), golazo (app de canchas), otro' },
+        producto: { type: 'string', enum: ['web', 'daemon', 'golazo', 'filo', 'otro'], description: 'Producto de la consulta: web (páginas/software a la medida), daemon (Daemon Leads, mensajería masiva), golazo (app de canchas), filo (sistema de reservas para barberías), otro' },
         tipo_consulta: { type: 'string', enum: ['venta', 'soporte', 'atencion'], description: 'venta = quiere comprar/cotizar; soporte = algo no funciona o no sabe usarlo; atencion = pagos, cuentas, información, quejas' },
       },
     },
@@ -39,7 +39,7 @@ const TOOLS = [
     input_schema: {
       type: 'object',
       properties: {
-        producto: { type: 'string', enum: ['web', 'daemon', 'golazo', 'otro'] },
+        producto: { type: 'string', enum: ['web', 'daemon', 'golazo', 'filo', 'otro'] },
         problema: { type: 'string', description: 'Qué pasa, en una línea' },
         datos: { type: 'string', description: 'Datos que dio el cliente para ubicar el caso (correo de la cuenta, nombre de la cancha o negocio, fecha de la reserva, mensaje de error, lo que ya intentó)' },
         urgente: { type: 'boolean', description: 'true si le impide trabajar/jugar hoy, hay dinero de por medio o está muy molesto' },

@@ -115,7 +115,7 @@
 
     <p class="planes-eyebrow">Planes y precios</p>
     <h1>Elige el plan que se ajusta<br /><em>a tu volumen</em></h1>
-    <p>Precios en pesos colombianos, sin IVA. El IVA del 19% se suma al momento de facturar.</p>
+    <p>Precios en pesos colombianos, con IVA incluido. Lo que ves es lo que pagas.</p>
   </div>
 
   <div class="planes-grid" id="planesGrid">
@@ -138,6 +138,10 @@
     const INDICE_DESTACADO = 2;
     const INDICE_DESDE_SOPORTE_PRIORITARIO = 2;
 
+    // Precio final = precio base + IVA (el catálogo guarda el precio sin IVA).
+    let IVA = 0.19;
+    const conIva = (n) => Math.round(Number(n) * (1 + IVA));
+
     function formatoPeso(n) {
       return '$' + Math.round(n).toLocaleString('es-CO');
     }
@@ -145,6 +149,7 @@
     async function cargarPlanes() {
       const res = await fetch('/api/planes-publico');
       const data = await res.json();
+      if (typeof data.ivaPorcentaje === 'number') IVA = data.ivaPorcentaje;
       const grid = document.getElementById('planesGrid');
       const footer = document.getElementById('planesFooter');
 
@@ -153,7 +158,7 @@
       const linkWhatsapp = (texto) => `https://wa.me/${numero}?text=${encodeURIComponent(texto)}`;
       const linkContacto = (plan) => linkWhatsapp(
         `Hola, quiero contratar el plan ${plan.nombre} de Daemon Leads ` +
-        `(${plan.mensajes_mes.toLocaleString('es-CO')} mensajes/mes, ${formatoPeso(plan.precio_sin_iva)} + IVA). ¿Cómo lo activo?`
+        `(${plan.mensajes_mes.toLocaleString('es-CO')} mensajes/mes, ${formatoPeso(conIva(plan.precio_sin_iva))} IVA incluido). ¿Cómo lo activo?`
       );
 
       grid.innerHTML = data.planes.map((plan, i) => {
@@ -168,8 +173,8 @@
               <p class="plan-sub">Plan mensual · sin permanencia</p>
             </div>
             <div>
-              <div class="plan-precio">${formatoPeso(plan.precio_sin_iva)}</div>
-              <p class="plan-precio-nota">/mes · sin IVA</p>
+              <div class="plan-precio">${formatoPeso(conIva(plan.precio_sin_iva))}</div>
+              <p class="plan-precio-nota">/mes · IVA incluido</p>
             </div>
             <div class="plan-divider"></div>
             <div class="plan-features">
@@ -185,7 +190,7 @@
       }).join('');
 
       const linkAMedida = linkWhatsapp('Hola, necesito un plan a medida de Daemon Leads. Mi volumen aproximado de mensajes al mes es: ');
-      footer.innerHTML = `Todos los precios en pesos colombianos (COP) · IVA ${Math.round(data.ivaPorcentaje * 100)}% no incluido · Sin permanencia mínima<br />` +
+      footer.innerHTML = `Todos los precios en pesos colombianos (COP) · IVA ${Math.round(IVA * 100)}% incluido · Sin permanencia mínima<br />` +
         `¿Necesitas un volumen diferente? <a href="${linkAMedida}" target="_blank" rel="noopener">Escríbenos y armamos un plan a medida</a>`;
     }
 

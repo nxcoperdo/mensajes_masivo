@@ -74,8 +74,8 @@ try { db.exec('ALTER TABLE agente_config ADD COLUMN daemon_url TEXT'); } catch {
 try { db.exec('ALTER TABLE agente_contactos ADD COLUMN tipo_consulta TEXT'); } catch { /* ya existe */ }
 
 const normProducto = (p) => (p === 'daemon' ? 'daemon' : 'web');
-const PRODUCTOS_VALIDOS = ['web', 'daemon', 'golazo', 'otro'];
-const NOMBRE_PRODUCTO = { web: 'Web/software', daemon: 'Daemon Leads', golazo: 'Golazo', otro: 'Otro' };
+const PRODUCTOS_VALIDOS = ['web', 'daemon', 'golazo', 'filo', 'otro'];
+const NOMBRE_PRODUCTO = { web: 'Web/software', daemon: 'Daemon Leads', golazo: 'Golazo', filo: 'Filo (reservas para barberías)', otro: 'Otro' };
 
 const CAMPOS_CONTACTO = ['nombre', 'negocio', 'ciudad', 'necesidad', 'presupuesto', 'urgencia', 'estado', 'modo', 'resumen', 'producto', 'tipo_consulta'];
 
@@ -255,8 +255,11 @@ export function esRespuestaAutomatica(texto, segundos = Infinity) {
   // Demasiado largo y demasiado rápido tras nuestro envío: es una respuesta automática, no una persona escribiendo.
   if (segundos < 120 && t.length > 100) return true;
   if (AUTO_FUERTE.test(t)) return true;
+  // Mensajes de bienvenida de negocios con enlace para agendar: son automáticos aunque lleguen horas después de nuestro envío.
+  if (AUTO_BIENVENIDA.test(t)) return true;
   return AUTO_SUAVE.test(t) && segundos < 300;
 }
+const AUTO_BIENVENIDA = /es un gusto atenderte|a trav[eé]s del siguiente (link|enlace)|bienvenid[oa]s? (a|al)\b[\s\S]{0,120}(https?:\/\/|c[oó]mo (podemos|puedo) ayudarte|agendar|reserva)/i;
 
 async function manejarEntrante(clienteId, cfg, tel, texto, nombrePerfil) {
   if (!getContacto(clienteId, tel)) crearContacto(clienteId, tel, nombrePerfil);
@@ -288,7 +291,13 @@ async function manejarEntrante(clienteId, cfg, tel, texto, nombrePerfil) {
   // Primer toque de "Sí, cuéntame": presentación fija y corta con el enlace; luego Claude sigue desarrollando la venta con ese mensaje ya en el historial.
   if ((c.estado === 'contactado' || c.estado === 'nuevo') && SI_CUENTAME.test(texto)) {
     const saludo = `¡Genial${primerNombre(c) ? `, ${primerNombre(c)}` : ''}! 👋`;
-    const intro = (c.producto === 'daemon'
+    const intro = (c.producto === 'filo'
+      ? [
+          `${saludo} Soy el asistente de *Code Repair Tech*. *Filo* es el sistema para que tus clientes reserven su cita desde el celular y reciban recordatorios por WhatsApp, sin que tengas que ir mensaje por mensaje.`,
+          'Cuesta *$50.000 al mes* y nada más (sin IVA aparte ni costo de instalación). Míralo funcionando: https://quisaac.duckdns.org/',
+          '¿Hoy cómo manejan las citas: por WhatsApp, llamadas o libreta?',
+        ]
+      : c.producto === 'daemon'
       ? [
           `${saludo} Soy el asistente de *Daemon Leads*, la plataforma de mensajería masiva por WhatsApp de Code Repair Tech (Nicolás Perdomo).`,
           'Con ella le envían sus planes, promociones y temporadas a cientos de clientes a la vez, con el nombre de cada uno, desde su propio número y con la API oficial de WhatsApp.',
@@ -374,7 +383,9 @@ async function responderConClaude(clienteId, cfg, tel) {
   const esVenta = c?.tipo_consulta !== 'soporte' && c?.tipo_consulta !== 'atencion' && c?.producto !== 'golazo';
   if (!yaPasado && esVenta && textoCliente.length < 300 && !esRespuestaAutomatica(textoCliente, 0) && SENAL_CIERRE.test(textoCliente)) {
     await pasarPorRegla(clienteId, cfg, tel, `Señal de compra detectada: "${textoCliente.slice(0, 150)}"`);
-    await enviarYRegistrar(clienteId, cfg, tel, c?.producto === 'daemon'
+    await enviarYRegistrar(clienteId, cfg, tel, c?.producto === 'filo'
+      ? `Perfecto${nombre ? `, ${nombre}` : ''} 🙌 Nicolás te escribe o te llama en breve desde su WhatsApp personal para contarte cómo dejar Filo funcionando en tu barbería.`
+      : c?.producto === 'daemon'
       ? `Perfecto${nombre ? `, ${nombre}` : ''} 🙌 Nicolás te escribe o te llama en breve desde su WhatsApp personal para dejarte Daemon Leads funcionando.`
       : `Perfecto${nombre ? `, ${nombre}` : ''} 🙌 Nicolás te escribe o te llama en breve desde su WhatsApp personal para acordar los detalles y arrancar (si lo necesitas, se puede pagar en cuotas).`);
     return 'cierre-por-regla';
