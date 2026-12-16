@@ -310,6 +310,32 @@ const uploadEncabezado = multer({
 
 const pausa = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/** Envíos con una tanda saliendo ahora mismo: evita que dos peticiones se pisen y dupliquen mensajes. */
+const tandasEnCurso = new Set();
+
+/**
+ * Envío ya empezado al que se le quiere sumar otra tanda. El panel parte las
+ * listas grandes en tandas de LIMITES.telefonos; todas quedan en la misma
+ * campaña, así que solo se acepta si es del mismo cliente, el mismo mensaje
+ * y el mismo número.
+ */
+function buscarEnvioAbierto({ campanaId, clienteId, datos, phoneNumberId }) {
+  const campana = db
+    .prepare(`SELECT * FROM campanas WHERE id = ? AND cliente_id = ? AND origen = 'direct_send'`)
+    .get(Number(campanaId) || 0, clienteId);
+  if (!campana) return { status: 404, error: 'No se encontró el envío que quieres continuar.' };
+  let guardado = {};
+  try {
+    guardado = JSON.parse(campana.parametros_json) || {};
+  } catch {
+    guardado = {};
+  }
+  if (JSON.stringify(guardado.direct_send) !== JSON.stringify(datos) || guardado.phone_number_id !== phoneNumberId) {
+    return { status: 409, error: 'El mensaje o el número cambiaron. Empieza un envío nuevo.' };
+  }
+  return { campana, mediaNombre: guardado.media_nombre || null };
+}
+
 // ==================== ROUTER (sesión del panel) ====================
 
 export function crearRouterDirectSend({ clienteActual }) {
@@ -326,8 +352,12 @@ export function crearRouterDirectSend({ clienteActual }) {
 
   /**
    * POST /api/direct-send/enviar  (multipart)
-   *   datos:   JSON con el formulario (ver validarDirectSend + telefonos, numero_id)
-   *   archivo: encabezado imagen/video/documento (opcional)
+   *   datos:   JSON con el formulario (ver validarDirectSend + telefonos, numero_id
+   *            y, para sumar otra tanda a un envío ya empezado, campana_id)
+   *   archivo: encabezado imagen/video/documento (solo en la primera tanda)
+   *
+   * Los teléfonos que ya están en ese envío se omiten, así que repetir una
+   * tanda no manda ni cobra dos veces.
    */
   router.post('/enviar', (req, res) => {
     uploadEncabezado.single('archivo')(req, res, async (errSubida) => {
@@ -349,106 +379,146 @@ export function crearRouterDirectSend({ clienteActual }) {
       if (telefonos.length === 0) return res.status(400).json({ error: 'Agrega al menos un teléfono.' });
       if (telefonos.length > LIMITES.telefonos) return res.status(400).json({ error: `Máximo ${LIMITES.telefonos} teléfonos por envío en la beta.` });
 
+      const { numero, error: errNumero } = resolverNumero(cliente, entrada.numero_id);
+      if (errNumero) return res.status(400).json({ error: errNumero });
+
+      let previo = null;
+      if (entrada.campana_id) {
+        previo = buscarEnvioAbierto({ campanaId: entrada.campana_id, clienteId: cliente.id, datos, phoneNumberId: numero.phone_number_id });
+        if (previo.error) return res.status(previo.status).json({ error: previo.error });
+      }
+
       const esMedia = datos.encabezado && TIPOS_ENCABEZADO_MEDIA.includes(datos.encabezado.tipo);
-      if (esMedia && !req.file) return res.status(400).json({ error: 'Sube el archivo del encabezado.' });
-      if (esMedia) {
+      if (esMedia && !previo && !req.file) return res.status(400).json({ error: 'Sube el archivo del encabezado.' });
+      if (esMedia && !previo) {
         const ext = path.extname(req.file.originalname).toLowerCase();
         if (!EXT_POR_TIPO[datos.encabezado.tipo].includes(ext)) {
           return res.status(400).json({ error: `Formato no soportado para el encabezado. Usa: ${EXT_POR_TIPO[datos.encabezado.tipo].join(', ')}` });
         }
       }
 
-      const { numero, error: errNumero } = resolverNumero(cliente, entrada.numero_id);
-      if (errNumero) return res.status(400).json({ error: errNumero });
-
-      // Cobro: igual que campañas y API. Admin gratis; empresa gestionada
-      // va a su factura; independiente paga con plan o créditos.
-      const categoriaCobro = datos.categoria.toUpperCase();
-      const encabezadoTipo = esMedia ? datos.encabezado.tipo : null;
-      let cobro = null;
-      if (esClienteIndependiente(cliente)) {
-        cobro = decidirCobro(cliente.id, categoriaCobro, encabezadoTipo);
-        const necesario = cobro.porMensaje * telefonos.length;
-        if (cobro.tipo === 'plan') {
-          const libres = cuotaRestante(cliente.id)?.mediosLibres ?? 0;
-          if (necesario > libres) return res.status(409).json({ error: `Tu plan solo tiene cupo para ${Math.floor(libres / cobro.porMensaje)} mensajes más.` });
-        } else if (cliente.creditos < necesario) {
-          return res.status(402).json({ error: `No te alcanzan los créditos: este envío necesita ${necesario} y tienes ${cliente.creditos}.` });
-        }
+      let campanaId = previo ? previo.campana.id : null;
+      if (campanaId && tandasEnCurso.has(campanaId)) {
+        return res.status(409).json({ error: 'La tanda anterior todavía se está enviando. Espera un momento y vuelve a intentar.' });
       }
+      // Se marca antes de cualquier await, para que no entren dos tandas a la vez.
+      if (campanaId) tandasEnCurso.add(campanaId);
 
-      // Encabezado con archivo: se sube una sola vez y se reusa el id.
-      let media = null;
-      if (esMedia) {
-        let { buffer, mimetype } = req.file;
-        if (datos.encabezado.tipo === 'video') {
-          const norm = await normalizarVideoWhatsApp(buffer);
-          buffer = norm.buffer;
-          mimetype = norm.mimetype;
-          if (!norm.convertido) console.warn(`[direct-send] video sin normalizar: ${norm.error}`);
-          if (buffer.length > MAX_VIDEO_BYTES) return res.status(400).json({ error: 'El video supera los 16MB que permite WhatsApp.' });
-        }
-        if (datos.encabezado.tipo === 'document') mimetype = 'application/pdf';
-        const subida = await subirMedia(buffer, mimetype, numero.phone_number_id, numero.access_token, req.file.originalname);
-        if (!subida.ok) return res.status(502).json({ error: `No se pudo subir el archivo a WhatsApp: ${subida.error}` });
-        media = { id: subida.mediaId, filename: req.file.originalname };
-      }
-
-      const campanaId = db
-        .prepare(
-          `INSERT INTO campanas (template_nombre, idioma, parametros_json, imagen_media_id, encabezado_tipo, total_contactos, estado,
-                                 cliente_id, origen, categoria_plantilla, canal_cobro)
-           VALUES (?, 'es', ?, ?, ?, ?, 'procesando', ?, 'direct_send', ?, ?)`
-        )
-        .run(
-          etiquetaCampana(datos),
-          JSON.stringify({ direct_send: datos }),
-          media?.id || null,
-          encabezadoTipo,
-          telefonos.length,
-          cliente.id,
-          cobro ? categoriaCobro : null,
-          cobro?.tipo || null
-        ).lastInsertRowid;
-
-      const insertarEnvio = db.prepare(`INSERT INTO envios (campana_id, telefono, estado) VALUES (?, ?, 'enviando')`);
-      const actualizarEnvio = db.prepare('UPDATE envios SET estado = ?, error = ?, wa_message_id = ? WHERE id = ?');
-      const resultados = [];
-      let aceptados = 0;
-      const delay = Number(process.env.ENVIO_DELAY_MS) || 250;
-
-      for (const [i, tel] of telefonos.entries()) {
-        if (i > 0) await pausa(delay);
-        const envioId = insertarEnvio.run(campanaId, tel).lastInsertRowid;
-        const r = await sendDirect({
-          payload: armarPayloadDirectSend(datos, tel, media),
-          phoneNumberId: numero.phone_number_id,
-          accessToken: numero.access_token,
-        });
-        actualizarEnvio.run(r.ok ? 'enviado' : 'fallido', r.ok ? null : r.error, r.messageId || null, envioId);
-        if (r.ok) {
-          aceptados++;
-          try {
-            cobrarEnvio({ cobro, clienteId: cliente.id, campanaId, motivo: `Send (beta): ${etiquetaCampana(datos)}` });
-          } catch (err) {
-            console.error('[direct-send] no se pudo registrar el cobro:', err);
+      try {
+        let pendientes = telefonos;
+        if (previo) {
+          const yaEsta = db.prepare('SELECT 1 FROM envios WHERE campana_id = ? AND telefono = ?');
+          pendientes = telefonos.filter((tel) => !yaEsta.get(campanaId, tel));
+          if (pendientes.length === 0) {
+            return res.json({ campana_id: campanaId, enviados: 0, fallidos: 0, omitidos: telefonos.length, resultados: [] });
           }
         }
-        resultados.push({ telefono: tel, ok: r.ok, error: r.ok ? null : r.error, wa_message_id: r.messageId || null });
-      }
 
-      if (cobro && aceptados) {
-        const col = cobro.tipo === 'plan' ? 'plan_medios_consumidos' : 'creditos_consumidos';
-        db.prepare(`UPDATE campanas SET ${col} = ? WHERE id = ?`).run(aceptados * cobro.porMensaje, campanaId);
-      }
-      db.prepare(`UPDATE campanas SET estado = 'completada' WHERE id = ?`).run(campanaId);
+        // Cobro: igual que campañas y API. Admin gratis; empresa gestionada
+        // va a su factura; independiente paga con plan o créditos.
+        const categoriaCobro = datos.categoria.toUpperCase();
+        const encabezadoTipo = esMedia ? datos.encabezado.tipo : null;
+        let cobro = null;
+        if (esClienteIndependiente(cliente)) {
+          cobro = decidirCobro(cliente.id, categoriaCobro, encabezadoTipo);
+          if (previo && previo.campana.canal_cobro !== cobro.tipo) {
+            return res.status(409).json({ error: 'Tu forma de cobro cambió durante el envío. Empieza un envío nuevo con los pendientes.' });
+          }
+          const necesario = cobro.porMensaje * pendientes.length;
+          if (cobro.tipo === 'plan') {
+            const libres = cuotaRestante(cliente.id)?.mediosLibres ?? 0;
+            if (necesario > libres) return res.status(409).json({ error: `Tu plan solo tiene cupo para ${Math.floor(libres / cobro.porMensaje)} mensajes más.` });
+          } else if (cliente.creditos < necesario) {
+            return res.status(402).json({ error: `No te alcanzan los créditos: este envío necesita ${necesario} y tienes ${cliente.creditos}.` });
+          }
+        }
 
-      res.status(aceptados ? 201 : 422).json({
-        campana_id: campanaId,
-        enviados: aceptados,
-        fallidos: telefonos.length - aceptados,
-        resultados,
-      });
+        // Encabezado con archivo: se sube una sola vez y se reusa el id.
+        let media = null;
+        if (esMedia && previo) {
+          media = { id: previo.campana.imagen_media_id, filename: previo.mediaNombre };
+        } else if (esMedia) {
+          let { buffer, mimetype } = req.file;
+          if (datos.encabezado.tipo === 'video') {
+            const norm = await normalizarVideoWhatsApp(buffer);
+            buffer = norm.buffer;
+            mimetype = norm.mimetype;
+            if (!norm.convertido) console.warn(`[direct-send] video sin normalizar: ${norm.error}`);
+            if (buffer.length > MAX_VIDEO_BYTES) return res.status(400).json({ error: 'El video supera los 16MB que permite WhatsApp.' });
+          }
+          if (datos.encabezado.tipo === 'document') mimetype = 'application/pdf';
+          const subida = await subirMedia(buffer, mimetype, numero.phone_number_id, numero.access_token, req.file.originalname);
+          if (!subida.ok) return res.status(502).json({ error: `No se pudo subir el archivo a WhatsApp: ${subida.error}` });
+          media = { id: subida.mediaId, filename: req.file.originalname };
+        }
+
+        if (previo) {
+          db.prepare(`UPDATE campanas SET estado = 'procesando', total_contactos = total_contactos + ? WHERE id = ?`).run(pendientes.length, campanaId);
+        } else {
+          campanaId = Number(db
+            .prepare(
+              `INSERT INTO campanas (template_nombre, idioma, parametros_json, imagen_media_id, encabezado_tipo, total_contactos, estado,
+                                     cliente_id, origen, categoria_plantilla, canal_cobro)
+               VALUES (?, 'es', ?, ?, ?, ?, 'procesando', ?, 'direct_send', ?, ?)`
+            )
+            .run(
+              etiquetaCampana(datos),
+              JSON.stringify({ direct_send: datos, phone_number_id: numero.phone_number_id, media_nombre: media?.filename || null }),
+              media?.id || null,
+              encabezadoTipo,
+              pendientes.length,
+              cliente.id,
+              cobro ? categoriaCobro : null,
+              cobro?.tipo || null
+            ).lastInsertRowid);
+          tandasEnCurso.add(campanaId);
+        }
+
+        const insertarEnvio = db.prepare(`INSERT INTO envios (campana_id, telefono, estado) VALUES (?, ?, 'enviando')`);
+        const actualizarEnvio = db.prepare('UPDATE envios SET estado = ?, error = ?, wa_message_id = ? WHERE id = ?');
+        const resultados = [];
+        let aceptados = 0;
+        const delay = Number(process.env.ENVIO_DELAY_MS) || 250;
+
+        for (const [i, tel] of pendientes.entries()) {
+          if (i > 0) await pausa(delay);
+          const envioId = insertarEnvio.run(campanaId, tel).lastInsertRowid;
+          const r = await sendDirect({
+            payload: armarPayloadDirectSend(datos, tel, media),
+            phoneNumberId: numero.phone_number_id,
+            accessToken: numero.access_token,
+          });
+          actualizarEnvio.run(r.ok ? 'enviado' : 'fallido', r.ok ? null : r.error, r.messageId || null, envioId);
+          if (r.ok) {
+            aceptados++;
+            try {
+              cobrarEnvio({ cobro, clienteId: cliente.id, campanaId, motivo: `Send (beta): ${etiquetaCampana(datos)}` });
+            } catch (err) {
+              console.error('[direct-send] no se pudo registrar el cobro:', err);
+            }
+          }
+          resultados.push({ telefono: tel, ok: r.ok, error: r.ok ? null : r.error, wa_message_id: r.messageId || null });
+        }
+
+        if (cobro && aceptados) {
+          const col = cobro.tipo === 'plan' ? 'plan_medios_consumidos' : 'creditos_consumidos';
+          db.prepare(`UPDATE campanas SET ${col} = COALESCE(${col}, 0) + ? WHERE id = ?`).run(aceptados * cobro.porMensaje, campanaId);
+        }
+        db.prepare(`UPDATE campanas SET estado = 'completada' WHERE id = ?`).run(campanaId);
+
+        res.status(aceptados ? 201 : 422).json({
+          campana_id: campanaId,
+          enviados: aceptados,
+          fallidos: pendientes.length - aceptados,
+          omitidos: telefonos.length - pendientes.length,
+          resultados,
+        });
+      } catch (err) {
+        console.error('[direct-send] error al enviar:', err);
+        if (!res.headersSent) res.status(500).json({ error: 'No se pudo completar el envío. Revisa el historial antes de reintentar.' });
+      } finally {
+        if (campanaId) tandasEnCurso.delete(campanaId);
+      }
     });
   });
 

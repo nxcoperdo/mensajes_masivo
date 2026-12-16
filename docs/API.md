@@ -578,6 +578,14 @@ curl -s -X POST https://<tu-dominio>/api/v1/mensajes \
 
 **Cobro.** Igual que campañas y API. El admin no paga. Al independiente se le descuenta con plan o créditos a tarifa UTILITY o AUTHENTICATION, solo si Meta aceptó el mensaje. Un PDF en el encabezado cuesta lo mismo que una imagen. Si el webhook después reporta `failed`, se reembolsa solo (`reembolsarEnvio`).
 
+**Destinatarios y tandas** (`public/send-beta.js`)
+
+- Los números salen de los contactos, las listas guardadas, un CSV/Excel (se guarda en Contactos) o escritos a mano (no se guardan).
+- `POST /api/direct-send/enviar` acepta hasta 50 teléfonos. Las listas más grandes las parte el panel en tandas. La primera crea la campaña; las siguientes mandan `campana_id` y quedan en la misma, reutilizando el archivo ya subido.
+- Con `campana_id`, los teléfonos que ya están en ese envío se omiten (`omitidos`), así que repetir una tanda no manda ni cobra dos veces. Responde 404 si el envío no es tuyo y 409 si cambió el mensaje, el número o la forma de cobro, o si la tanda anterior sigue saliendo.
+- Las tandas dependen de la página abierta: el panel avisa antes de recargar, cerrar o salir de la sesión.
+- Un envío en estado `enviando` no se cobra: se descuenta solo cuando Meta lo acepta.
+
 **Por dentro**
 
 - `directSend.js`: `validarDirectSend` (reglas y límites de Meta), `armarPayloadDirectSend` y el router `/api/direct-send` (`POST /enviar`, `GET /historial`, `GET /plantillas-generadas`).
