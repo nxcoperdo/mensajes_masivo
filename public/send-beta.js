@@ -30,6 +30,7 @@ let dsTrabajo = null; // envío en curso o detenido con pendientes
 const DS_FORMATOS = {
   utility: [
     ['texto', 'Solo texto'],
+    ['imagen', 'Imagen y texto'],
     ['botones', 'Con botones de respuesta'],
     ['cta', 'Con botón de enlace'],
   ],
@@ -195,10 +196,12 @@ function dsLeerFormulario() {
   const categoria = dsCategoria;
   const tipo = dsTipo;
   const admiteEncabezado = categoria === 'utility' && tipo !== 'texto';
-  const encTipo = admiteEncabezado ? dsEl('dsEncabezadoTipo').value : 'ninguno';
+  // "Imagen y texto" es un atajo: para Meta es un mensaje con un botón de respuesta.
+  const esImagen = tipo === 'imagen';
+  const encTipo = esImagen ? 'image' : admiteEncabezado ? dsEl('dsEncabezadoTipo').value : 'ninguno';
   const datos = {
     categoria,
-    tipo,
+    tipo: esImagen ? 'botones' : tipo,
     cuerpo: dsEl('dsCuerpo').value,
     encabezado: { tipo: encTipo, texto: encTipo === 'texto' ? dsEl('dsEncabezadoTexto').value : null },
     pie: admiteEncabezado ? dsEl('dsPie').value : '',
@@ -207,6 +210,7 @@ function dsLeerFormulario() {
   };
   if (esClienteAdmin && dsEl('dsNumero').value) datos.numero_id = dsEl('dsNumero').value;
   if (tipo === 'botones') datos.botones = dsBotones.map((titulo) => ({ titulo }));
+  if (esImagen) datos.botones = [{ titulo: dsEl('dsBotonImagen').value }];
   if (tipo === 'cta') datos.cta = { texto: dsEl('dsCtaTexto').value, url: dsEl('dsCtaUrl').value };
   if (tipo === 'otp') {
     const otpTipo = dsEl('dsOtpTipo').value;
@@ -225,8 +229,11 @@ function dsLeerFormulario() {
   return datos;
 }
 
+/** El archivo elegido, solo si sirve para el encabezado actual (mismas extensiones que directSend.js). */
 function dsArchivoDe(datos) {
-  return ['image', 'video', 'document'].includes(datos.encabezado.tipo) ? dsEl('dsArchivo').files[0] || null : null;
+  const validas = { image: /\.(jpe?g|png)$/i, video: /\.(mp4|3gpp?)$/i, document: /\.pdf$/i }[datos.encabezado.tipo];
+  const archivo = dsEl('dsArchivo').files[0];
+  return validas && archivo && validas.test(archivo.name) ? archivo : null;
 }
 
 function dsRenderFormatos() {
@@ -248,7 +255,12 @@ function dsRenderBotones() {
 /** Muestra/oculta bloques según categoría, formato y encabezado. */
 function dsActualizarVisibilidad() {
   const admiteEncabezado = dsCategoria === 'utility' && dsTipo !== 'texto';
-  const encTipo = dsEl('dsEncabezadoTipo').value;
+  const esImagen = dsTipo === 'imagen';
+  const encTipo = esImagen ? 'image' : dsEl('dsEncabezadoTipo').value;
+  document.querySelector('label[for="dsArchivo"]').textContent = esImagen ? 'Seleccionar imagen' : 'Seleccionar archivo';
+  dsEl('dsImagenAyuda').classList.toggle('hidden', !esImagen);
+  dsEl('dsBotonImagenWrap').classList.toggle('hidden', !esImagen);
+  dsEl('dsEncabezadoCampos').classList.toggle('hidden', esImagen);
   dsEl('dsEncabezadoBloque').classList.toggle('hidden', !admiteEncabezado);
   dsEl('dsPieWrap').classList.toggle('hidden', !admiteEncabezado);
   dsEl('dsEncabezadoTextoWrap').classList.toggle('hidden', encTipo !== 'texto');
@@ -285,7 +297,7 @@ function dsRenderPreview(d) {
   partes.push('<div class="wa-hora">ahora</div>');
 
   let botones = [];
-  if (d.tipo === 'botones') botones = dsBotones.filter((t) => t.trim()).map((t) => escapeHtml(t));
+  if (d.tipo === 'botones') botones = d.botones.filter((b) => b.titulo.trim()).map((b) => escapeHtml(b.titulo));
   if (d.tipo === 'cta') botones = [`↗ ${escapeHtml(d.cta.texto || 'Botón de enlace')}`];
   if (d.tipo === 'otp') {
     const etiqueta = d.otp.tipo === 'copy_code' ? (d.otp.texto_boton || 'Copiar código') : (d.otp.autofill_texto || 'Autocompletar');
@@ -334,8 +346,10 @@ function dsRevisar(d, telefonos) {
   const punto = (ok, bien, mal) => items.push({ ok, texto: ok ? bien : mal });
   punto(Boolean(d.cuerpo.trim()), 'Mensaje escrito', 'Falta escribir el mensaje');
   if (['image', 'video', 'document'].includes(d.encabezado.tipo)) {
-    punto(Boolean(dsArchivoDe(d)), 'Archivo del encabezado listo', 'Falta elegir el archivo del encabezado');
+    const que = { image: 'la imagen', video: 'el video', document: 'el documento' }[d.encabezado.tipo];
+    punto(Boolean(dsArchivoDe(d)), 'Archivo del encabezado listo', `Falta elegir ${que}`);
   }
+  if (dsTipo === 'imagen') punto(Boolean(d.botones[0].titulo.trim()), 'Texto del botón listo', 'Falta el texto del botón');
   const { invalidos } = dsEscritos();
   if (invalidos.length) punto(false, '', `Corrige los números inválidos: ${invalidos.slice(0, 3).join(', ')}`);
   punto(telefonos.length > 0, dsPlural(telefonos.length, 'destinatario', 'destinatarios'), 'Falta elegir a quién enviarle');
@@ -641,7 +655,10 @@ function dsConectarEventos() {
     const b = e.target.closest('button');
     if (!b) return;
     const d = b.dataset;
-    if (d.dsFormato) {
+    if (d.dsEjemplo) {
+      dsEl('dsBotonImagen').value = d.dsEjemplo;
+      dsActualizar();
+    } else if (d.dsFormato) {
       dsTipo = d.dsFormato;
       dsRenderFormatos();
       refrescarMensaje();

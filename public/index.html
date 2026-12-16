@@ -1556,8 +1556,13 @@
               <div class="chips-filtro" id="dsFormatos" role="group" aria-labelledby="dsFormatoEtiqueta"></div>
             </div>
 
+            <div class="info-note ds-imagen-ayuda hidden" id="dsImagenAyuda">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d="M12 16v-4M12 8h.01" /></svg>
+              <p><strong>¿Por qué lleva un botón?</strong> Meta no permite enviar una imagen con texto sin al menos un botón en Send (beta). Tu cliente ve la imagen, el mensaje y el botón debajo; si lo toca, esa palabra te llega como respuesta en el chat.</p>
+            </div>
+
             <div id="dsEncabezadoBloque">
-              <div class="ds-grid">
+              <div class="ds-grid" id="dsEncabezadoCampos">
                 <div class="field">
                   <label for="dsEncabezadoTipo">Encabezado <span class="muted" style="font-weight:400">(opcional)</span></label>
                   <select id="dsEncabezadoTipo">
@@ -1589,6 +1594,18 @@
             <div class="field" id="dsPieWrap">
               <label for="dsPie">Pie <span class="muted" style="font-weight:400">(opcional)</span></label>
               <input type="text" id="dsPie" maxlength="60" placeholder="Ej: Barbería El Corte" />
+            </div>
+
+            <div class="field hidden" id="dsBotonImagenWrap">
+              <label for="dsBotonImagen">Palabra del botón <span class="muted" style="font-weight:400">(máx. 20 caracteres)</span></label>
+              <input type="text" id="dsBotonImagen" maxlength="20" value="Entendido" />
+              <div class="ds-ejemplos">
+                <span class="muted ayuda-pequena">Ejemplos:</span>
+                <button type="button" class="chip-filtro" data-ds-ejemplo="Entendido">Entendido</button>
+                <button type="button" class="chip-filtro" data-ds-ejemplo="Confirmar">Confirmar</button>
+                <button type="button" class="chip-filtro" data-ds-ejemplo="Más información">Más información</button>
+                <button type="button" class="chip-filtro" data-ds-ejemplo="Gracias">Gracias</button>
+              </div>
             </div>
 
             <div id="dsBotonesBloque" class="hidden">
