@@ -106,14 +106,43 @@ function dsRenderContactos() {
     return;
   }
   caja.innerHTML = filtrados.slice(0, DS_MAX_FILAS).map((c) => `
-    <label class="ds-contacto">
-      <input type="checkbox" data-ds-contacto="${c.id}" ${dsSeleccion.has(c.id) ? 'checked' : ''} />
-      <span class="ds-contacto-nombre">${c.nombre ? escapeHtml(c.nombre) : '<span class="muted">Sin nombre</span>'}</span>
-      <span class="ds-contacto-tel">${escapeHtml(c.telefono)}</span>
-    </label>`).join('') || '<div class="empty-state">Ningún contacto coincide con la búsqueda.</div>';
+    <div class="ds-contacto">
+      <label class="ds-contacto-marcar">
+        <input type="checkbox" data-ds-contacto="${c.id}" ${dsSeleccion.has(c.id) ? 'checked' : ''} />
+        <span class="ds-contacto-nombre">${c.nombre ? escapeHtml(c.nombre) : '<span class="muted">Sin nombre</span>'}</span>
+        <span class="ds-contacto-tel">${escapeHtml(c.telefono)}</span>
+      </label>
+      <button type="button" class="ds-contacto-eliminar" data-ds-eliminar="${c.id}" title="Eliminar contacto" aria-label="Eliminar a ${escapeHtml(c.nombre || c.telefono).replace(/"/g, '&quot;')}">${ICONO_ELIMINAR}</button>
+    </div>`).join('') || '<div class="empty-state">Ningún contacto coincide con la búsqueda.</div>';
   dsEl('dsListaNota').textContent = filtrados.length > DS_MAX_FILAS
     ? `Se muestran ${DS_MAX_FILAS} de ${filtrados.length}. Usa el buscador para encontrar a los demás.`
     : '';
+}
+
+/** Borra el contacto de la base (la misma de la pestaña Contactos), no solo de este envío. */
+async function dsEliminarContacto(id) {
+  const contacto = contactos.find((c) => c.id === id);
+  if (!contacto) return;
+  const confirmado = await confirmarEnModal({
+    titulo: '¿Eliminar este contacto?',
+    cuerpoHtml: `<p><strong>${escapeHtml(contacto.nombre || 'Sin nombre')}</strong> (${escapeHtml(contacto.telefono)}) se borra también de la pestaña Contactos y de tus listas guardadas.</p>
+      <p class="muted">Si solo quieres dejarlo fuera de este envío, quítale la marca.</p>`,
+    textoConfirmar: 'Eliminar contacto',
+    textoVolver: 'Cancelar',
+  });
+  if (!confirmado) return;
+  const res = await fetch(`/api/contactos/${id}`, { method: 'DELETE' });
+  if (!res.ok) {
+    alert('No se pudo eliminar el contacto. Vuelve a intentar.');
+    return;
+  }
+  dsSeleccion.delete(id);
+  seleccionados.delete(id); // selección de la pestaña Contactos
+  await cargarContactos();
+  dsRenderContactos();
+  dsCargarListas();
+  cargarListas();
+  dsActualizar();
 }
 
 async function dsCargarListas() {
@@ -663,6 +692,8 @@ function dsConectarEventos() {
       dsRenderFormatos();
       refrescarMensaje();
       dsEl('dsFormatos').querySelector('.activo')?.focus();
+    } else if (d.dsEliminar) {
+      dsEliminarContacto(Number(d.dsEliminar));
     } else if (d.dsOrigen) {
       dsElegirOrigen(d.dsOrigen);
     } else if (d.dsIrOrigen) {

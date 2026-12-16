@@ -570,7 +570,7 @@ curl -s -X POST https://<tu-dominio>/api/v1/mensajes \
 
 **Formatos soportados**
 
-- Utility: solo texto; texto con 1 a 10 botones de respuesta; texto con un botón de enlace (`cta_url`).
+- Utility: solo texto; imagen y texto (el panel lo manda como un botón de respuesta, porque Meta no admite imagen sin botones); texto con 1 a 10 botones de respuesta; texto con un botón de enlace (`cta_url`).
 - Encabezado (texto, imagen, video o PDF) y pie, opcionales en los dos formatos con botones.
 - Authentication: texto (Meta detecta el código de 4 a 6 dígitos) o botón OTP (`copy_code`, `one_tap`, `zero_tap`).
 - Opciones avanzadas: `direct_send_config.template_name` (solo utility) y `ttl_seconds` (utility 30–43200, authentication 30–900).
