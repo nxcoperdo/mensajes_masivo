@@ -598,6 +598,10 @@ agregarColumnaSiFalta('envios', 'referencia_externa TEXT');
 // Solo el admin, o un cliente al que el admin se lo active. Las campañas
 // de esta sección llevan origen = 'direct_send'.
 agregarColumnaSiFalta('clientes', 'direct_send_habilitado INTEGER NOT NULL DEFAULT 0');
+
+// Recuperación de contraseña: hash del enlace de un solo uso que genera el admin, y su vencimiento (ms).
+agregarColumnaSiFalta('clientes', 'clave_token_hash TEXT');
+agregarColumnaSiFalta('clientes', 'clave_token_expira INTEGER');
 agregarColumnaSiFalta('envios', 'meta_template_id TEXT'); // plantilla que Meta emparejó o generó
 db.exec(`
   CREATE INDEX IF NOT EXISTS idx_envios_wa_message_id ON envios(wa_message_id);

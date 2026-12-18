@@ -188,6 +188,13 @@
             campañas y plantillas desde su panel. Aquí solo les asignas uno de tus números conectados; sin eso
             no pueden mandar campañas aunque ya tengan una plantilla "lista para enviar".
           </p>
+          <div id="bloqueEnlaceClave" class="info-note hidden">
+            <div style="flex: 1;">
+              <p id="textoEnlaceClave"></p>
+              <input type="text" id="inputEnlaceClave" readonly style="width: 100%; margin: 8px 0;" />
+              <button type="button" id="btnCopiarEnlaceClave" class="btn btn-sm btn-outline">Copiar enlace</button>
+            </div>
+          </div>
           <div class="table-wrap">
             <table class="tabla">
               <thead>
@@ -199,6 +206,7 @@
                   <th>Créditos</th>
                   <th>Cargar créditos</th>
                   <th title="Direct Send de Meta: mensajes utility y de código sin plantilla">Send (beta)</th>
+                  <th>Contraseña</th>
                 </tr>
               </thead>
               <tbody id="tablaClientesIndependientes"></tbody>

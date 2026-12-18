@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0d1117" />
+  <meta name="referrer" content="no-referrer" />
+  <title>Nueva contraseña · Daemon Leads</title>
+  <link rel="icon" href="/favicon.ico" sizes="any" />
+  <link rel="stylesheet" href="/auth.css" />
+</head>
+<body>
+  <div class="auth-page">
+    <div class="auth-form-side">
+      <div class="auth-form-wrap">
+        <div class="auth-form-header">
+          <div class="auth-form-eyebrow"><span>Daemon Leads</span></div>
+          <h1>Nueva contraseña</h1>
+          <p>Escríbela dos veces. Mínimo 8 caracteres.</p>
+        </div>
+
+        <form id="formClave">
+          <div class="auth-field">
+            <label for="password">Contraseña nueva</label>
+            <div class="auth-input-wrap">
+              <input type="password" id="password" autocomplete="new-password" minlength="8" style="padding-left: 14px;" required />
+            </div>
+          </div>
+          <div class="auth-field">
+            <label for="password2">Repite la contraseña</label>
+            <div class="auth-input-wrap">
+              <input type="password" id="password2" autocomplete="new-password" minlength="8" style="padding-left: 14px;" required />
+            </div>
+          </div>
+          <button type="submit" class="auth-submit">Guardar contraseña →</button>
+        </form>
+        <div id="claveResultado" class="result-box hidden" role="status"></div>
+        <p class="auth-switch"><a href="/login.html">Volver a iniciar sesión</a></p>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const token = window.location.hash.slice(1);
+    const form = document.getElementById('formClave');
+    const box = document.getElementById('claveResultado');
+    const boton = form.querySelector('button[type="submit"]');
+
+    function mostrar(texto, tipo) {
+      box.className = `result-box ${tipo}`;
+      box.textContent = texto;
+    }
+
+    if (!token) {
+      boton.disabled = true;
+      mostrar('Este enlace está incompleto. Ábrelo tal como te lo enviamos o pide uno nuevo por WhatsApp.', 'error');
+    }
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const password = document.getElementById('password').value;
+      if (password !== document.getElementById('password2').value) {
+        mostrar('Las contraseñas no coinciden.', 'error');
+        return;
+      }
+      boton.disabled = true;
+      try {
+        const res = await fetch('/api/auth/restablecer', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token, password }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'No se pudo guardar la contraseña');
+        history.replaceState(null, '', window.location.pathname);
+        form.classList.add('hidden');
+        mostrar('Contraseña guardada. Ya puedes iniciar sesión.', 'ok');
+      } catch (err) {
+        mostrar(err.message, 'error');
+        boton.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>

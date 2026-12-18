@@ -103,7 +103,7 @@
           <div class="auth-field auth-anim" style="--d:.35s">
             <div class="auth-field-top">
               <label for="password">Contraseña</label>
-              <button type="button" class="auth-forgot">¿Olvidaste tu contraseña?</button>
+              <a id="linkOlvidoClave" class="auth-forgot" style="text-decoration: none;" href="https://wa.me/573123736062?text=Hola%2C%20olvid%C3%A9%20mi%20contrase%C3%B1a%20de%20Daemon%20Leads." target="_blank" rel="noopener">¿Olvidaste tu contraseña?</a>
             </div>
             <div class="auth-input-wrap">
               <span class="auth-input-icon">
@@ -137,6 +137,13 @@
 
   <script>
     document.getElementById('footerYear').textContent = new Date().getFullYear();
+
+    // El mensaje de WhatsApp incluye el correo que la persona ya haya escrito.
+    document.getElementById('linkOlvidoClave').addEventListener('click', (e) => {
+      const email = document.getElementById('email').value.trim();
+      const texto = `Hola, olvidé mi contraseña de Daemon Leads.${email ? ` Mi correo es ${email}` : ''}`;
+      e.currentTarget.href = `https://wa.me/573123736062?text=${encodeURIComponent(texto)}`;
+    });
 
     const inputPassword = document.getElementById('password');
     const btnToggle = document.getElementById('btnTogglePassword');

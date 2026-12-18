@@ -128,6 +128,8 @@ const RUTAS_PUBLICAS = new Set([
   '/oauth/callback',
   '/privacidad.html',
   '/api-docs.html',
+  '/restablecer.html',
+  '/api/auth/restablecer',
   '/style.css',
   '/auth.css',
   '/favicon.ico',
@@ -259,6 +261,39 @@ app.post('/api/auth/login', authLimiter, (req, res) => {
   }
 
   req.session.clienteId = cliente.id;
+  res.json({ ok: true });
+});
+
+// ---- Recuperación de contraseña ----
+// No hay envío de correo: la persona escribe por WhatsApp, el admin confirma
+// quién es y le genera un enlace de un solo uso (POST .../enlace-clave).
+const HORAS_ENLACE_CLAVE = 24;
+const hashToken = (token) => crypto.createHash('sha256').update(token).digest('hex');
+
+/** Cierra las sesiones abiertas de un cliente (MemoryStore). */
+function cerrarSesionesDe(req, clienteId) {
+  req.sessionStore.all?.((err, sesiones) => {
+    if (err) return;
+    Object.entries(sesiones || {}).forEach(([sid, s]) => {
+      if (s.clienteId === clienteId) req.sessionStore.destroy(sid, () => {});
+    });
+  });
+}
+
+app.post('/api/auth/restablecer', authLimiter, (req, res) => {
+  const { token, password } = req.body || {};
+  const cliente = token
+    ? db.prepare('SELECT id FROM clientes WHERE clave_token_hash = ? AND clave_token_expira > ?').get(hashToken(String(token)), Date.now())
+    : null;
+  if (!cliente) return res.status(400).json({ error: 'El enlace ya se usó o venció. Pide uno nuevo por WhatsApp.' });
+  if (!password || String(password).length < 8) {
+    return res.status(400).json({ error: 'La contraseña debe tener al menos 8 caracteres' });
+  }
+
+  const { hash, salt } = hashPassword(String(password));
+  db.prepare('UPDATE clientes SET password_hash = ?, password_salt = ?, clave_token_hash = NULL, clave_token_expira = NULL WHERE id = ?')
+    .run(hash, salt, cliente.id);
+  cerrarSesionesDe(req, cliente.id);
   res.json({ ok: true });
 });
 
@@ -1665,6 +1700,19 @@ app.get('/api/admin/clientes-independientes', (req, res) => {
 });
 
 /** Activa o desactiva la sección Send (beta) (Direct Send) para un cliente. */
+/** Enlace de un solo uso para que una empresa independiente cree una contraseña nueva. Reemplaza el anterior. */
+app.post('/api/admin/clientes-independientes/:id/enlace-clave', (req, res) => {
+  if (!clienteActual(req).es_admin) return res.status(403).json({ error: 'No tienes permiso para esto' });
+  const cliente = db.prepare('SELECT * FROM clientes WHERE id = ?').get(req.params.id);
+  if (!cliente || !esClienteIndependiente(cliente)) return res.status(404).json({ error: 'Cliente no encontrado' });
+
+  const token = crypto.randomBytes(32).toString('base64url');
+  db.prepare('UPDATE clientes SET clave_token_hash = ?, clave_token_expira = ? WHERE id = ?')
+    .run(hashToken(token), Date.now() + HORAS_ENLACE_CLAVE * 3600_000, cliente.id);
+  // El token va en el fragmento (#): no queda en los registros de Nginx.
+  res.json({ ruta: `/restablecer.html#${token}`, email: cliente.email, horas: HORAS_ENLACE_CLAVE });
+});
+
 app.patch('/api/admin/clientes-independientes/:id/direct-send', (req, res) => {
   const propio = clienteActual(req);
   if (!propio.es_admin) {

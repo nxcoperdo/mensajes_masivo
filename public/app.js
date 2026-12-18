@@ -1072,7 +1072,7 @@ async function cargarClientesIndependientes() {
   document.getElementById('totalClientesIndependientes').textContent = data.clientes.length;
 
   if (data.clientes.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="7"><div class="empty-state">Todavía no hay cuentas registradas por su cuenta.</div></td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="8"><div class="empty-state">Todavía no hay cuentas registradas por su cuenta.</div></td></tr>`;
     return;
   }
 
@@ -1105,8 +1105,34 @@ async function cargarClientesIndependientes() {
           Activa
         </label>
       </td>
+      <td><button type="button" class="btn btn-sm btn-outline" data-enlace-clave="${c.id}">Crear enlace</button></td>
     </tr>
   `).join('');
+
+  tbody.querySelectorAll('[data-enlace-clave]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const res2 = await fetch(`/api/admin/clientes-independientes/${btn.dataset.enlaceClave}/enlace-clave`, { method: 'POST' });
+      const data2 = await res2.json().catch(() => ({}));
+      if (!res2.ok) { alert(data2.error || 'No se pudo crear el enlace'); return; }
+      document.getElementById('textoEnlaceClave').textContent =
+        `Enlace para ${data2.email}: sirve una sola vez y vence en ${data2.horas} horas. Antes de enviarlo, confirma que quien lo pide es el dueño de la cuenta (por ejemplo, que escriba desde el número que ya conoces).`;
+      document.getElementById('inputEnlaceClave').value = `${window.location.origin}${data2.ruta}`;
+      document.getElementById('btnCopiarEnlaceClave').textContent = 'Copiar enlace';
+      document.getElementById('bloqueEnlaceClave').classList.remove('hidden');
+      document.getElementById('bloqueEnlaceClave').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+  });
+
+  document.getElementById('btnCopiarEnlaceClave').onclick = async (e) => {
+    const input = document.getElementById('inputEnlaceClave');
+    input.select();
+    try {
+      await navigator.clipboard.writeText(input.value);
+      e.target.textContent = 'Copiado';
+    } catch {
+      e.target.textContent = 'Selecciónalo y cópialo';
+    }
+  };
 
   tbody.querySelectorAll('[data-independiente-ds]').forEach((chk) => {
     chk.addEventListener('change', async (e) => {
@@ -4804,8 +4830,25 @@ function alElegirPlantilla() {
 
   // Tantos parámetros como {{N}} pida la plantilla; se conservan los ya configurados.
   const pedidos = cantidadParametrosDeCuerpo(plantillaCuerpoActual);
-  if (pedidos > 0 && parametros.length === 0) {
-    for (let i = 0; i < pedidos; i += 1) parametros.push({ tipo: 'nombre', valor: '', clave: '' });
+  parametros.length = Math.min(parametros.length, pedidos);
+  while (parametros.length < pedidos) parametros.push({ tipo: 'nombre', valor: '', clave: '' });
+
+  // Archivo del encabezado: solo si la plantilla lleva imagen o video.
+  const conMedia = ['IMAGE', 'VIDEO'].includes(p?.header_tipo);
+  const inputArchivo = document.getElementById('templateImagen');
+  inputArchivo.value = '';
+  inputArchivo.accept = p?.header_tipo === 'VIDEO' ? '.mp4,.3gp,.3gpp' : '.jpg,.jpeg,.png';
+  document.getElementById('templateImagenNombre').textContent = 'Ningún archivo seleccionado';
+  document.getElementById('bloqueMediaPlantilla').classList.toggle('hidden', !conMedia);
+
+  const aviso = document.getElementById('avisoMediaPlantilla');
+  let textoAviso = '';
+  if (conMedia) {
+    textoAviso = p.header_media_url
+      ? `Se usará la muestra que subiste al pedir la plantilla (${p.header_tipo === 'VIDEO' ? 'video' : 'imagen'}). Si quieres enviar otro archivo, selecciónalo aquí arriba.`
+      : 'Esta plantilla lleva un archivo en el encabezado: selecciónalo aquí arriba.';
+  } else if (p?.header_tipo === 'DOCUMENT') {
+    textoAviso = 'Las campañas todavía no envían plantillas con documento en el encabezado.';
   }
   aviso.textContent = textoAviso;
   aviso.className = `param-aviso${p?.header_tipo === 'DOCUMENT' ? ' param-aviso-warn' : ''}${textoAviso ? '' : ' hidden'}`;
