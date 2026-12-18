@@ -1855,6 +1855,12 @@
           <h2>Envíos recientes</h2>
           <button type="button" class="btn btn-sm btn-outline" id="btnDsActualizar">Actualizar</button>
         </div>
+        <select id="dsHistorialVer" class="hidden" aria-label="Mostrar envíos" style="max-width: 280px; margin-bottom: 12px;">
+          <option value="todos">Todos los envíos</option>
+          <option value="mios">Solo los de mi cuenta</option>
+          <option value="empresas">De las empresas</option>
+          <option value="api">Enviados por la API</option>
+        </select>
         <div id="dsHistorial"></div>
       </div>
 

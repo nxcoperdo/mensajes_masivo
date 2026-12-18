@@ -270,6 +270,8 @@ export function armarPayloadDirectSend(datos, to, media = null) {
   return payload;
 }
 
+const MENSAJES_POR_ENVIO = 200; // números que el historial lista por envío
+
 export function puedeUsarDirectSend(cliente) {
   return Boolean(cliente && (cliente.es_admin || cliente.direct_send_habilitado));
 }
@@ -522,23 +524,53 @@ export function crearRouterDirectSend({ clienteActual }) {
     });
   });
 
-  /** Últimos envíos de esta sección, con el estado de cada mensaje. */
+  /**
+   * Últimos envíos, con el estado de cada mensaje. Cada cuenta ve solo sus
+   * Send; el admin ve además los de todas las empresas y lo enviado por la API
+   * (`?ver=todos|mios|empresas|api`).
+   */
   router.get('/historial', (req, res) => {
+    const yo = req.clienteDS;
+    let condicion = `c.cliente_id = ? AND c.origen = 'direct_send'`;
+    let params = [yo.id];
+    if (yo.es_admin) {
+      const origenes = `c.origen IN ('direct_send', 'api')`;
+      const filtros = {
+        todos: [origenes, []],
+        mios: [`c.cliente_id = ? AND ${origenes}`, [yo.id]],
+        empresas: [`c.cliente_id <> ? AND ${origenes}`, [yo.id]],
+        api: [`c.origen = 'api'`, []],
+      };
+      [condicion, params] = filtros[req.query.ver] || filtros.todos;
+    }
+
     const campanas = db
       .prepare(
-        `SELECT id, template_nombre, encabezado_tipo, total_contactos, estado, categoria_plantilla, creado_en, parametros_json
-           FROM campanas WHERE cliente_id = ? AND origen = 'direct_send' ORDER BY id DESC LIMIT 30`
+        `SELECT c.id, c.template_nombre, c.cliente_id, c.origen, c.creado_en, c.parametros_json,
+                cl.nombre_negocio, cl.email, k.nombre AS llave_nombre
+           FROM campanas c
+           LEFT JOIN clientes cl ON cl.id = c.cliente_id
+           LEFT JOIN api_llaves k ON k.id = c.api_llave_id
+          WHERE ${condicion} ORDER BY c.id DESC LIMIT 30`
       )
-      .all(req.clienteDS.id);
-    const envios = db.prepare('SELECT telefono, estado, error, meta_template_id, creado_en FROM envios WHERE campana_id = ? ORDER BY id');
+      .all(...params);
+    const contar = db.prepare('SELECT estado, COUNT(*) AS n FROM envios WHERE campana_id = ? GROUP BY estado');
+    // Una campaña diaria de la API puede tener miles: se listan solo los más recientes.
+    const recientes = db.prepare(
+      `SELECT telefono, estado, error, meta_template_id, creado_en FROM envios WHERE campana_id = ? ORDER BY id DESC LIMIT ${MENSAJES_POR_ENVIO}`
+    );
+    const etiquetaNumero = db.prepare('SELECT etiqueta FROM whatsapp_numeros WHERE phone_number_id = ? AND etiqueta IS NOT NULL LIMIT 1');
+
     res.json({
       envios: campanas.map((c) => {
-        let detalle = null;
+        let guardado = null;
         try {
-          detalle = JSON.parse(c.parametros_json)?.direct_send || null;
+          guardado = JSON.parse(c.parametros_json);
         } catch {
-          detalle = null;
+          guardado = null;
         }
+        const detalle = guardado?.direct_send || null;
+        const conteo = Object.fromEntries(contar.all(c.id).map((f) => [f.estado, f.n]));
         return {
           id: c.id,
           etiqueta: c.template_nombre,
@@ -546,7 +578,16 @@ export function crearRouterDirectSend({ clienteActual }) {
           tipo: detalle?.tipo || null,
           cuerpo: detalle?.cuerpo || null,
           creado_en: c.creado_en ? `${c.creado_en.replace(' ', 'T')}Z` : null,
-          mensajes: envios.all(c.id),
+          origen: c.origen,
+          // Datos de otras cuentas: solo viajan al admin.
+          ...(yo.es_admin && {
+            cuenta: c.cliente_id === yo.id ? 'Tu cuenta' : c.nombre_negocio || c.email || `Cuenta ${c.cliente_id}`,
+            numero: guardado?.phone_number_id ? etiquetaNumero.get(guardado.phone_number_id)?.etiqueta || guardado.phone_number_id : null,
+            llave: c.llave_nombre || null,
+          }),
+          conteo,
+          total: Object.values(conteo).reduce((suma, n) => suma + n, 0),
+          mensajes: recientes.all(c.id).reverse(),
         };
       }),
     });

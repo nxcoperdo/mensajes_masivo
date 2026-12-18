@@ -573,18 +573,25 @@ window.confirmarSalida = async () => {
 // ---------- historial y plantillas ----------
 
 async function dsCargarHistorial() {
-  const res = await fetch('/api/direct-send/historial');
+  const filtro = dsEl('dsHistorialVer');
+  filtro.classList.toggle('hidden', !esClienteAdmin);
+  const res = await fetch(`/api/direct-send/historial${esClienteAdmin ? `?ver=${filtro.value}` : ''}`);
   if (!res.ok) return;
   const { envios } = await res.json();
   dsEl('dsHistorial').innerHTML = envios.map((e) => {
-    const contar = (...estados) => e.mensajes.filter((m) => estados.includes(m.estado)).length;
+    const contar = (estado) => e.conteo[estado] || 0;
+    // Solo el admin recibe `cuenta`: de quién es, por dónde salió y con qué número o llave.
+    const procedencia = e.cuenta
+      ? [e.cuenta, e.origen === 'api' ? `API${e.llave ? ` (${e.llave})` : ''}` : 'Send', e.numero].filter(Boolean).join(' · ')
+      : '';
     const pill = (estado, n, texto) => (n ? `<span class="estado-pill estado-${estado}">${n} ${texto}</span>` : '');
     return `
       <details class="ds-envio" data-ds-envio="${e.id}" ${dsAbiertos.has(e.id) ? 'open' : ''}>
         <summary>
           <span class="ds-envio-datos">
             <strong>${escapeHtml(e.etiqueta)}</strong>
-            <span class="muted">${formatearFechaHora(e.creado_en)}, ${dsPlural(e.mensajes.length, 'número', 'números')}</span>
+            <span class="muted">${formatearFechaHora(e.creado_en)}, ${dsPlural(e.total, 'número', 'números')}</span>
+            ${procedencia ? `<span class="muted">${escapeHtml(procedencia)}</span>` : ''}
             <span class="ds-envio-texto">${escapeHtml((e.cuerpo || '').slice(0, 120))}</span>
           </span>
           <span class="ds-envio-estados">
@@ -607,8 +614,9 @@ async function dsCargarHistorial() {
             </tbody>
           </table>
         </div>
+        ${e.total > e.mensajes.length ? `<p class="muted">Se muestran los ${e.mensajes.length} más recientes de ${e.total}.</p>` : ''}
       </details>`;
-  }).join('') || '<div class="empty-state">Todavía no has hecho envíos desde aquí.</div>';
+  }).join('') || `<div class="empty-state">${esClienteAdmin ? 'No hay envíos con ese filtro.' : 'Todavía no has hecho envíos desde aquí.'}</div>`;
 }
 
 async function dsCargarPlantillas() {
@@ -756,6 +764,7 @@ function dsConectarEventos() {
     dsPintarProgreso();
   });
   dsEl('btnDsActualizar').addEventListener('click', dsCargarHistorial);
+  dsEl('dsHistorialVer').addEventListener('change', dsCargarHistorial);
   dsEl('btnDsPlantillas').addEventListener('click', dsCargarPlantillas);
 }
 
