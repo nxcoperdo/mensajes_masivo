@@ -579,7 +579,7 @@
       <details class="guia-seccion hidden" data-guia="campana">
         <summary>¿Cómo funciona esta sección?</summary>
         <ol class="guia-seccion-pasos">
-          <li><span class="section-header-badge">1</span><div><strong>Elige una plantilla aprobada.</strong> Solo puedes usar plantillas en estado "Lista para enviar" (pestaña <em>Plantillas</em>). El nombre se autocompleta.</div></li>
+          <li><span class="section-header-badge">1</span><div><strong>Elige una plantilla aprobada.</strong> Solo puedes usar plantillas en estado "Lista para enviar" (pestaña <em>Plantillas</em>). Al elegirla, lo demás se completa solo.</div></li>
           <li><span class="section-header-badge">2</span><div><strong>Completa los parámetros.</strong> Si tu plantilla tiene <code>{{1}}</code>, <code>{{2}}</code>…, indica qué va en cada uno (el nombre del contacto, un dato del archivo o un texto fijo).</div></li>
           <li><span class="section-header-badge">3</span><div><strong>Envíala o prográmala.</strong> Sin fecha sale en el momento; con fecha, se envía sola ese día.</div></li>
         </ol>
@@ -597,15 +597,24 @@
           <span class="section-header-badge">1</span>
           <div>
             <h3>Plantilla de WhatsApp</h3>
-            <p>Usa el nombre exacto tal cual está aprobado en Meta.</p>
+            <p id="ayudaPasoPlantilla">Usa el nombre exacto tal cual está aprobado en Meta.</p>
           </div>
         </div>
 
-        <div class="field-grid-2">
+        <!-- Empresa independiente: elige entre sus plantillas aprobadas (ver app.js). -->
+        <div id="campoPlantillaLista" class="hidden">
+          <label for="selectPlantillaCampana">Plantilla aprobada</label>
+          <select id="selectPlantillaCampana"></select>
+          <div id="sinPlantillasAprobadas" class="info-note hidden">
+            <p>Todavía no tienes plantillas en estado «Lista para enviar». <button type="button" class="alert-accion" data-ir-a="plantillas">Ir a Plantillas →</button></p>
+          </div>
+          <div id="vistaPlantillaElegida" class="wa-preview hidden" style="margin-top: 12px;"></div>
+        </div>
+
+        <div id="campoPlantillaManual" class="field-grid-2">
           <div>
             <label for="templateNombre">Nombre de la plantilla</label>
-            <input type="text" id="templateNombre" placeholder="ej: puntos_nuevos_premios" autocomplete="off" list="plantillasAprobadas" />
-            <datalist id="plantillasAprobadas"></datalist>
+            <input type="text" id="templateNombre" placeholder="ej: puntos_nuevos_premios" autocomplete="off" />
           </div>
           <div>
             <label for="templateIdioma">Idioma</label>
@@ -613,12 +622,15 @@
           </div>
         </div>
 
+        <div id="bloqueMediaPlantilla">
         <label for="templateImagen" style="margin-top: 14px;">Media del encabezado <span class="muted" style="font-weight: 400;">(solo si la plantilla lo tiene — imagen .jpg/.png máx 5MB o video .mp4 máx 16MB)</span></label>
         <div class="file-picker">
           <label for="templateImagen" class="file-picker-label">Seleccionar archivo</label>
           <span class="file-picker-name" id="templateImagenNombre">Ningún archivo seleccionado</span>
         </div>
         <input type="file" id="templateImagen" accept=".jpg,.jpeg,.png,.mp4,.3gp,.3gpp" class="sr-only" />
+        </div>
+        <div id="avisoMediaPlantilla" class="param-aviso hidden" role="status"></div>
 
         <label class="checkbox-inline">
           <input type="checkbox" id="checkFlowBoton" />
@@ -945,7 +957,7 @@
         <ol class="guia-seccion-pasos">
           <li><span class="section-header-badge">1</span><div><strong>Arma tu plantilla.</strong> WhatsApp solo permite mensajes masivos con plantillas aprobadas por Meta. Elige un modelo o empieza en blanco, escribe tu mensaje y mira a la derecha cómo se verá. El panel "Revisión antes de enviar" te dice qué falta.</div></li>
           <li><span class="section-header-badge">2</span><div><strong>Nosotros la mandamos a Meta.</strong> Sigue el estado en "Mis solicitudes": <em>Pendiente</em> (aún no la revisamos; puedes cancelarla), <em>Esperando confirmación</em> (Meta la está aprobando, suele tardar de minutos a un día), <em>Lista para enviar</em> (aprobada) o <em>Rechazada</em> (te contamos por qué y puedes duplicarla para corregirla).</div></li>
-          <li><span class="section-header-badge">3</span><div><strong>Úsala.</strong> Cuando esté "Lista para enviar", ve a <em>Nueva campaña</em> y elígela por su nombre: el texto y las variables aparecen solos.</div></li>
+          <li><span class="section-header-badge">3</span><div><strong>Úsala.</strong> Cuando esté "Lista para enviar", ve a <em>Nueva campaña</em> y elígela en la lista: el texto y las variables aparecen solos.</div></li>
         </ol>
         <p class="guia-seccion-tip">Tip: si todavía no tienes número de WhatsApp, te lo asignamos cuando aprobemos tu primera plantilla. Las variables ({{1}}, {{2}}…) son datos que cambian por persona; los ejemplos que escribes solo sirven para que Meta la apruebe.</p>
       </details>

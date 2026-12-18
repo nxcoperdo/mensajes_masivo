@@ -1796,6 +1796,7 @@ function cantidadParametrosDeCuerpo(cuerpo) {
 
 // Cuerpo de la plantilla elegida en "Nueva campaña" (vacío si se escribió el nombre a mano o no tiene texto cargado).
 let plantillaCuerpoActual = '';
+let plantillaElegida = null; // solicitud 'lista_para_enviar' seleccionada en el paso 1
 
 /** Refresca el texto de la plantilla, el aviso de cantidad, las columnas sugeridas y la vista previa del mensaje. */
 function actualizarPanelParametros() {
@@ -2137,6 +2138,14 @@ document.getElementById('btnEnviarCampana').addEventListener('click', async () =
   const individual = document.getElementById('checkFechaIndividual').checked;
   const fechaProgramada = document.getElementById('inputFechaProgramada').value;
 
+  if (!esClienteAdmin && !plantillaElegida) {
+    mostrarErrorEnvio(box, 'Elige una plantilla aprobada (paso 1).', document.getElementById('selectPlantillaCampana'));
+    return;
+  }
+  if (plantillaElegida?.header_tipo === 'DOCUMENT') {
+    mostrarErrorEnvio(box, 'Las campañas todavía no envían plantillas con documento en el encabezado. Elige otra plantilla.', document.getElementById('selectPlantillaCampana'));
+    return;
+  }
   if (!template_nombre) {
     mostrarErrorEnvio(box, 'Escribe el nombre exacto de la plantilla (paso 1).', document.getElementById('templateNombre'));
     return;
@@ -2239,6 +2248,7 @@ async function continuarEnvioCampana(contacto_ids, { template_nombre, idioma, in
     const formData = new FormData();
     formData.append('template_nombre', template_nombre);
     formData.append('idioma', idioma);
+    if (plantillaElegida) formData.append('plantilla_id', plantillaElegida.id);
     formData.append('contacto_ids', JSON.stringify(contacto_ids));
     formData.append('parametros', JSON.stringify(parametros));
     if (individual) {
@@ -2478,7 +2488,8 @@ async function cargarMiPlan() {
 const EXTENSIONES_VIDEO_ENCABEZADO = ['.mp4', '.3gp', '.3gpp'];
 function tipoEncabezadoSeleccionado() {
   const archivo = document.getElementById('templateImagen')?.files?.[0];
-  if (!archivo) return null;
+  // Sin archivo nuevo, se envía la muestra de la plantilla elegida: cuenta para el costo.
+  if (!archivo) return { IMAGE: 'image', VIDEO: 'video' }[plantillaElegida?.header_tipo] || null;
   const ext = archivo.name.slice(archivo.name.lastIndexOf('.')).toLowerCase();
   return EXTENSIONES_VIDEO_ENCABEZADO.includes(ext) ? 'video' : 'image';
 }
@@ -3693,7 +3704,7 @@ const ETIQUETAS_CATEGORIA_PLANTILLA = { MARKETING: 'Marketing', UTILITY: 'Utilid
 const QUE_SIGUE_PLANTILLA = {
   pendiente: 'Aún no empezamos a revisarla. Puedes cancelarla o duplicarla para cambiarla.',
   esperando_confirmacion: 'Ya la enviamos a Meta. Suele tardar de unos minutos a un día.',
-  lista_para_enviar: 'Aprobada. Elígela por su nombre en «Nueva campaña».',
+  lista_para_enviar: 'Aprobada. Elígela en la lista de «Nueva campaña».',
   rechazada: 'Meta no la aprobó. Abre el detalle para ver por qué y duplícala para corregirla.',
   cancelada: 'Cancelada: no se enviará a Meta.',
 };
@@ -4404,7 +4415,7 @@ async function cargarMisPlantillas() {
 
   if (guia.activa) {
     guia.plantillas = data.solicitudes;
-    actualizarDatalistPlantillas(guia.plantillas);
+    actualizarSelectorPlantillas(guia.plantillas);
     actualizarGuia();
   }
 }
@@ -4494,6 +4505,7 @@ async function revisarCambiosPlantillas() {
     if (!res.ok) return;
     const data = await res.json();
     solicitudesPlantillaCache = data.solicitudes;
+    if (guia.activa) actualizarSelectorPlantillas(data.solicitudes);
     if ($pl('tab-plantillas').classList.contains('active')) pintarTablaMisPlantillas(data.solicitudes);
     actualizarPuntoPlantillas(data.solicitudes);
   } catch { /* sin red: se reintenta en el próximo ciclo */ }
@@ -4643,7 +4655,7 @@ async function refrescarDatosGuia() {
   guia.plantillas = p?.solicitudes || [];
   guia.campanas = c?.campanas || [];
   guia.conversaciones = v?.conversaciones || [];
-  actualizarDatalistPlantillas(guia.plantillas);
+  actualizarSelectorPlantillas(guia.plantillas);
   actualizarGuia();
 }
 
@@ -4748,38 +4760,63 @@ function prepararGuiaSeccion(det) {
   det.addEventListener('toggle', () => lsSet(clave, det.open ? '1' : '0'));
 }
 
-/** Sugiere en "Nueva campaña" las plantillas ya aprobadas, y completa el idioma al elegir una. */
-function actualizarDatalistPlantillas(plantillas) {
-  const aprobadas = plantillas.filter((p) => p.estado === 'lista_para_enviar');
-  document.getElementById('plantillasAprobadas').innerHTML = aprobadas
-    .map((p) => `<option value="${escapeHtml(p.nombre)}">${escapeHtml(`${p.categoria} · ${p.idioma}`)}</option>`)
-    .join('');
+// ---- "Nueva campaña" de un cliente independiente: elige entre sus plantillas aprobadas ----
+
+/** Llena el selector con las plantillas aprobadas, conservando la elegida si sigue aprobada. */
+function actualizarSelectorPlantillas(solicitudes) {
+  const aprobadas = solicitudes.filter((p) => p.estado === 'lista_para_enviar');
   guia.plantillasAprobadas = aprobadas;
+
+  document.getElementById('campoPlantillaLista').classList.remove('hidden');
+  document.getElementById('campoPlantillaManual').classList.add('hidden');
+  document.getElementById('ayudaPasoPlantilla').textContent = 'Elige una de tus plantillas aprobadas: lo demás se completa solo.';
+  document.getElementById('sinPlantillasAprobadas').classList.toggle('hidden', aprobadas.length > 0);
+  document.getElementById('selectCategoriaCampana').disabled = true; // la define la plantilla
+
+  const select = document.getElementById('selectPlantillaCampana');
+  select.classList.toggle('hidden', aprobadas.length === 0);
+  select.innerHTML = '<option value="">Elige una plantilla…</option>' + aprobadas
+    .map((p) => `<option value="${p.id}">${escapeHtml(`${p.nombre} · ${ETIQUETAS_CATEGORIA_PLANTILLA[p.categoria] || p.categoria} · ${p.idioma}`)}</option>`)
+    .join('');
+
+  const sigue = plantillaElegida && aprobadas.find((p) => p.id === plantillaElegida.id);
+  if (sigue) select.value = String(sigue.id);
+  // Solo se repinta si cambió la elección, para no borrar el archivo que ya se adjuntó.
+  else if (plantillaElegida || !select.dataset.iniciado) alElegirPlantilla();
+  select.dataset.iniciado = '1';
 }
 
 function alElegirPlantilla() {
-  const nombre = document.getElementById('templateNombre').value.trim();
-  const elegida = (guia.plantillasAprobadas || []).find((p) => p.nombre === nombre);
-  if (elegida?.idioma) document.getElementById('templateIdioma').value = elegida.idioma;
+  const id = Number(document.getElementById('selectPlantillaCampana').value);
+  const p = (guia.plantillasAprobadas || []).find((x) => x.id === id) || null;
+  plantillaElegida = p;
 
-  plantillaCuerpoActual = elegida?.body_texto || '';
-  // Si aún no hay parámetros, se crean tantos como {{N}} pida la plantilla.
+  document.getElementById('templateNombre').value = p?.nombre || '';
+  document.getElementById('templateIdioma').value = p?.idioma || 'es';
+  plantillaCuerpoActual = p?.body_texto || '';
+
+  const vista = document.getElementById('vistaPlantillaElegida');
+  vista.classList.toggle('hidden', !p);
+  vista.innerHTML = p ? htmlVistaPreviaPlantilla({
+    headerTipo: p.header_tipo, headerTexto: p.header_texto, headerUrl: p.header_media_url,
+    body: p.body_texto, footer: p.footer_texto, ejemplos: p.ejemplos, botones: p.botones,
+  }) : '';
+
+  // Tantos parámetros como {{N}} pida la plantilla; se conservan los ya configurados.
   const pedidos = cantidadParametrosDeCuerpo(plantillaCuerpoActual);
   if (pedidos > 0 && parametros.length === 0) {
     for (let i = 0; i < pedidos; i += 1) parametros.push({ tipo: 'nombre', valor: '', clave: '' });
   }
+  aviso.textContent = textoAviso;
+  aviso.className = `param-aviso${p?.header_tipo === 'DOCUMENT' ? ' param-aviso-warn' : ''}${textoAviso ? '' : ' hidden'}`;
+
+  if (p) document.getElementById('selectCategoriaCampana').value = p.categoria;
+  actualizarEstimadoCreditos();
   renderParametros();
+  actualizarPanelParametros();
 }
 
-document.getElementById('templateNombre').addEventListener('change', alElegirPlantilla);
-document.getElementById('templateNombre').addEventListener('input', () => {
-  // Al escribir a mano un nombre que ya no coincide, se quita el texto de la plantilla anterior.
-  const nombre = document.getElementById('templateNombre').value.trim();
-  if (plantillaCuerpoActual && !(guia.plantillasAprobadas || []).some((p) => p.nombre === nombre)) {
-    plantillaCuerpoActual = '';
-    actualizarPanelParametros();
-  }
-});
+document.getElementById('selectPlantillaCampana').addEventListener('change', alElegirPlantilla);
 
 /** CSV de ejemplo con las columnas que entiende la importación (ver /api/contactos/importar). */
 function descargarCsvEjemplo() {

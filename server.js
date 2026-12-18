@@ -967,6 +967,52 @@ function esFechaFutura(fechaSql) {
  *     re-codifica con ffmpeg (H.264/AAC/faststart) para que se vea en
  *     Android, no solo en iOS.
  */
+/** MIME de las muestras de encabezado guardadas en disco (ver uploadMuestraPlantilla). */
+const MIME_POR_EXTENSION = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.mp4': 'video/mp4', '.3gp': 'video/3gpp', '.3gpp': 'video/3gpp' };
+
+/**
+ * Un cliente independiente solo envía desde el panel plantillas que pidió y ya
+ * están 'lista_para_enviar'. Nombre, idioma, categoría (define el cobro) y tipo
+ * de encabezado salen de la solicitud, no del navegador. Si el encabezado es
+ * imagen/video y no se subió otro archivo, se usa la muestra de la solicitud.
+ */
+function resolverPlantillaAprobada(clienteId, plantillaId, archivo) {
+  const plantilla = db
+    .prepare(`SELECT * FROM plantillas_solicitudes WHERE id = ? AND cliente_id = ? AND estado = 'lista_para_enviar'`)
+    .get(Number(plantillaId) || 0, clienteId);
+  if (!plantilla) return { error: 'Elige una de tus plantillas en estado «Lista para enviar»' };
+
+  if (plantilla.header_tipo === 'DOCUMENT') {
+    return { error: 'Las campañas todavía no envían plantillas con documento en el encabezado' };
+  }
+  if (!['IMAGE', 'VIDEO'].includes(plantilla.header_tipo)) {
+    if (archivo) return { error: 'Esta plantilla no lleva imagen ni video: quita el archivo adjunto' };
+    return { plantilla, archivo: null };
+  }
+
+  const tipo = plantilla.header_tipo === 'VIDEO' ? 'video' : 'image';
+  if (archivo) {
+    if (tipoEncabezado(archivo.originalname) !== tipo) {
+      return { error: `Esta plantilla lleva ${tipo === 'video' ? 'un video' : 'una imagen'} en el encabezado: sube un archivo de ese tipo` };
+    }
+    return { plantilla, archivo };
+  }
+
+  const nombreArchivo = path.basename(plantilla.header_media_path || '');
+  const ruta = path.join(DIR_MUESTRAS_PLANTILLAS, nombreArchivo);
+  if (!nombreArchivo || !fs.existsSync(ruta)) {
+    return { error: 'No encontramos la muestra de esta plantilla: sube el archivo del encabezado' };
+  }
+  return {
+    plantilla,
+    archivo: {
+      buffer: fs.readFileSync(ruta),
+      mimetype: MIME_POR_EXTENSION[path.extname(nombreArchivo).toLowerCase()],
+      originalname: nombreArchivo,
+    },
+  };
+}
+
 app.post('/api/campanas', (req, res) => {
   uploadImagen.single('imagen')(req, res, async (err) => {
     if (err) return res.status(400).json({ error: err.message });
@@ -974,7 +1020,8 @@ app.post('/api/campanas', (req, res) => {
     const { cliente, error, status } = resolverClienteObjetivo(req, req.body?.cliente_id);
     if (error) return res.status(status).json({ error });
 
-    const { template_nombre, idioma, fecha_programada, individual, recurrente_mensual, flow_boton } = req.body || {};
+    let { template_nombre, idioma } = req.body || {};
+    const { fecha_programada, individual, recurrente_mensual, flow_boton } = req.body || {};
     const esRecurrenteMensual = recurrente_mensual === 'true' || recurrente_mensual === true ? 1 : 0;
     const esFlowBoton = flow_boton === 'true' || flow_boton === true ? 1 : 0;
     let contacto_ids, parametros, flowActionData;
@@ -988,6 +1035,17 @@ app.post('/api/campanas', (req, res) => {
       return res.status(400).json({ error: 'Formato inválido en contacto_ids / parametros / flow_action_data' });
     }
     const flowActionDataJson = flowActionData && Object.keys(flowActionData).length > 0 ? JSON.stringify(flowActionData) : null;
+
+    let archivoEncabezado = req.file || null;
+    let plantillaAprobada = null;
+    if (esClienteIndependiente(cliente)) {
+      const resuelta = resolverPlantillaAprobada(cliente.id, req.body?.plantilla_id, archivoEncabezado);
+      if (resuelta.error) return res.status(400).json({ error: resuelta.error });
+      plantillaAprobada = resuelta.plantilla;
+      archivoEncabezado = resuelta.archivo;
+      template_nombre = plantillaAprobada.nombre;
+      idioma = plantillaAprobada.idioma;
+    }
 
     if (!template_nombre || !String(template_nombre).trim()) {
       return res.status(400).json({ error: 'Falta el nombre de la plantilla' });
@@ -1033,17 +1091,14 @@ app.post('/api/campanas', (req, res) => {
     // (texto/imagen/video), así que hace falta saberlo ANTES del chequeo de
     // saldo — tipoEncabezado() es puro sobre el nombre de archivo, no hace
     // falta esperar a subir el media para calcularlo.
-    let encabezadoTipo = req.file ? tipoEncabezado(req.file.originalname) : null;
+    let encabezadoTipo = archivoEncabezado ? tipoEncabezado(archivoEncabezado.originalname) : null;
 
     // Sistema de créditos (prepago) — solo aplica a clientes independientes.
     // Admin y empresas gestionadas siguen con la facturación de siempre
     // (categoriaPlantilla queda null para ellos, y procesarCampana lo salta).
     let categoriaPlantilla = null;
     if (esClienteIndependiente(cliente)) {
-      categoriaPlantilla = String(req.body?.categoria_plantilla || '').toUpperCase();
-      if (!CATEGORIAS_CREDITO.includes(categoriaPlantilla)) {
-        return res.status(400).json({ error: 'Elige la categoría de la plantilla (Marketing, Utilidad o Autenticación) para calcular el costo en créditos' });
-      }
+      categoriaPlantilla = plantillaAprobada.categoria;
       if (clienteTienePlanActivo(cliente)) {
         // Camino plan mensual: cuota fija, sin distinguir texto/imagen/video.
         // No hay desborde automático a créditos — el frontend ya debería
@@ -1068,8 +1123,8 @@ app.post('/api/campanas', (req, res) => {
     }
 
     let imagenMediaId = null;
-    if (req.file) {
-      let { buffer, mimetype } = req.file;
+    if (archivoEncabezado) {
+      let { buffer, mimetype } = archivoEncabezado;
 
       if (encabezadoTipo === 'video') {
         // Re-codifica a H.264/AAC/faststart para que Android no lo
