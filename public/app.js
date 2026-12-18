@@ -172,12 +172,17 @@ async function cargarConfig() {
       document.querySelector('[data-tab="plantillas"]').classList.add('active');
       document.getElementById('tab-plantillas').classList.add('active');
       document.getElementById('avisoConectarPlantillas').classList.remove('hidden');
+      // La captura por QR no necesita número de la API.
+      if (data.cliente.captura_qr) document.getElementById('tabBtnCapturaQr').classList.remove('hidden');
       cargarMisPlantillas();
       return false;
     }
 
     if (data.cliente.direct_send) {
       document.getElementById('tabBtnSendBeta').classList.remove('hidden');
+    }
+    if (data.cliente.captura_qr) {
+      document.getElementById('tabBtnCapturaQr').classList.remove('hidden');
     }
 
     if (data.cliente.es_admin) {
@@ -1072,7 +1077,7 @@ async function cargarClientesIndependientes() {
   document.getElementById('totalClientesIndependientes').textContent = data.clientes.length;
 
   if (data.clientes.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="8"><div class="empty-state">Todavía no hay cuentas registradas por su cuenta.</div></td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="9"><div class="empty-state">Todavía no hay cuentas registradas por su cuenta.</div></td></tr>`;
     return;
   }
 
@@ -1105,6 +1110,12 @@ async function cargarClientesIndependientes() {
           Activa
         </label>
       </td>
+      <td>
+        <label class="ds-check" style="margin:0">
+          <input type="checkbox" data-independiente-qr="${c.id}" ${c.qr_contactos_habilitado ? 'checked' : ''} />
+          Activa
+        </label>
+      </td>
       <td><button type="button" class="btn btn-sm btn-outline" data-enlace-clave="${c.id}">Crear enlace</button></td>
     </tr>
   `).join('');
@@ -1133,6 +1144,21 @@ async function cargarClientesIndependientes() {
       e.target.textContent = 'Selecciónalo y cópialo';
     }
   };
+
+  tbody.querySelectorAll('[data-independiente-qr]').forEach((chk) => {
+    chk.addEventListener('change', async (e) => {
+      const res2 = await fetch(`/api/admin/clientes-independientes/${e.target.dataset.independienteQr}/captura-qr`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ habilitado: e.target.checked }),
+      });
+      if (!res2.ok) {
+        const errData = await res2.json().catch(() => ({}));
+        alert(errData.error || 'No se pudo cambiar la captura por QR');
+        e.target.checked = !e.target.checked;
+      }
+    });
+  });
 
   tbody.querySelectorAll('[data-independiente-ds]').forEach((chk) => {
     chk.addEventListener('change', async (e) => {

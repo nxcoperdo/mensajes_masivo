@@ -602,6 +602,8 @@ agregarColumnaSiFalta('clientes', 'direct_send_habilitado INTEGER NOT NULL DEFAU
 // Recuperación de contraseña: hash del enlace de un solo uso que genera el admin, y su vencimiento (ms).
 agregarColumnaSiFalta('clientes', 'clave_token_hash TEXT');
 agregarColumnaSiFalta('clientes', 'clave_token_expira INTEGER');
+// Capturar contactos por QR (ver capturaQr.js): el admin siempre; los demás solo si él lo activa.
+agregarColumnaSiFalta('clientes', 'qr_contactos_habilitado INTEGER NOT NULL DEFAULT 0');
 agregarColumnaSiFalta('envios', 'meta_template_id TEXT'); // plantilla que Meta emparejó o generó
 db.exec(`
   CREATE INDEX IF NOT EXISTS idx_envios_wa_message_id ON envios(wa_message_id);

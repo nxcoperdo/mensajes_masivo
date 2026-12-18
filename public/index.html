@@ -118,6 +118,10 @@
       Send <span class="badge-beta">beta</span>
       <span class="ds-tab-progreso hidden" id="dsTabProgreso"></span>
     </button>
+    <button class="tab-btn hidden" data-tab="captura-qr" id="tabBtnCapturaQr">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><path d="M14 14h3v3h-3zM20 14h1v1M14 20h1v1M19 19h2v2h-2z" /></svg>
+      Capturar contactos
+    </button>
     <button class="tab-btn" data-tab="webhook">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z" /></svg>
       Webhook
@@ -206,6 +210,7 @@
                   <th>Créditos</th>
                   <th>Cargar créditos</th>
                   <th title="Direct Send de Meta: mensajes utility y de código sin plantilla">Send (beta)</th>
+                  <th title="Capturar contactos escaneando un QR">Capturar QR</th>
                   <th>Contraseña</th>
                 </tr>
               </thead>
@@ -1526,6 +1531,63 @@
       </div>
     </section>
 
+    <!-- ===================== TAB: CAPTURAR CONTACTOS (QR) ===================== -->
+    <section id="tab-captura-qr" class="tab-panel">
+      <div class="card" id="qrInicio">
+        <h2>Capturar contactos de tu WhatsApp</h2>
+        <p class="muted">Escaneas un código QR, como en WhatsApp Web, y obtienes los números de tus chats y de los miembros de tus grupos. Al terminar, la sesión se cierra sola y no guardamos tus mensajes.</p>
+        <div class="param-aviso param-aviso-warn">
+          <strong>Antes de continuar:</strong> WhatsApp no autoriza este tipo de conexión y puede <strong>bloquear el número que escanees</strong>. Las personas de tus grupos no te han dado permiso para escribirles; enviarles publicidad sin autorización puede generar reportes e incumplir la ley de protección de datos.
+        </div>
+        <label class="checkbox-inline">
+          <input type="checkbox" id="qrAcepta" />
+          Entiendo el riesgo y solo escribiré a quienes me lo hayan autorizado
+        </label>
+        <button type="button" class="btn btn-primary" id="qrIniciar" disabled style="margin-top: 12px;">Generar código QR</button>
+        <p class="muted" style="margin-top: 10px;">Usa el WhatsApp de tu teléfono. Un número conectado solo a la API de WhatsApp Business no se puede escanear.</p>
+      </div>
+
+      <div class="card hidden" id="qrProceso">
+        <p id="qrMensaje" role="status" aria-live="polite"></p>
+        <img id="qrImagen" class="hidden" alt="Código QR para escanear con WhatsApp" width="280" height="280" style="display: block; margin: 12px auto; border-radius: 12px; background: #fff;" />
+        <button type="button" class="btn btn-outline" id="qrCancelar">Cancelar</button>
+      </div>
+
+      <div class="card hidden" id="qrResultado">
+        <h2>Números encontrados (<span id="qrTotal">0</span>)</h2>
+        <p class="muted" id="qrResumen"></p>
+        <div class="field-grid-2" style="grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));">
+          <div>
+            <label for="qrFiltro">Mostrar</label>
+            <select id="qrFiltro">
+              <option value="todos">Todos</option>
+              <option value="escribio">Los que me escribieron</option>
+              <option value="chat">Con chat individual</option>
+              <option value="grupo">Miembros de grupos</option>
+            </select>
+          </div>
+          <div>
+            <label for="qrBuscar">Buscar</label>
+            <input type="text" id="qrBuscar" placeholder="Nombre, número o grupo" autocomplete="off" />
+          </div>
+        </div>
+        <label class="checkbox-inline"><input type="checkbox" id="qrMarcarTodos" /> Marcar todos los que se muestran</label>
+        <div class="table-wrap">
+          <table class="tabla">
+            <thead><tr><th></th><th>Nombre</th><th>Teléfono</th><th>Origen</th></tr></thead>
+            <tbody id="qrTabla"></tbody>
+          </table>
+        </div>
+        <p class="muted" id="qrMasFilas"></p>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px;">
+          <button type="button" class="btn btn-primary" id="qrAgregar" disabled>Agregar a Contactos</button>
+          <button type="button" class="btn btn-outline" id="qrDescargar">Descargar CSV</button>
+          <button type="button" class="btn btn-outline" id="qrNueva">Borrar lista y empezar de nuevo</button>
+        </div>
+        <div id="qrAgregarResultado" class="param-aviso hidden" role="status"></div>
+      </div>
+    </section>
+
     <!-- ===================== TAB: SEND (BETA) — DIRECT SEND DE META ===================== -->
     <section id="tab-send-beta" class="tab-panel">
       <details class="guia-seccion" data-guia="send-beta">
@@ -1989,6 +2051,7 @@
   <script>document.getElementById('footerYear').textContent = new Date().getFullYear();</script>
   <script src="/app.js"></script>
   <script src="/send-beta.js"></script>
+  <script src="/captura-qr.js"></script>
   <script src="/agente.js"></script>
 </body>
 </html>

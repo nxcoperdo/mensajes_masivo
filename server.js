@@ -38,6 +38,7 @@ import { buscarNegocios } from './leads.js';
 import { crearRouterAgente, alRecibirMensaje, esDuenoAgente } from './agente/index.js';
 import { crearRouterApi, crearLlave } from './api.js';
 import { crearRouterDirectSend } from './directSend.js';
+import { crearRouterCapturaQr } from './capturaQr.js';
 import {
   calcularResumen,
   calcularCotizacion,
@@ -319,6 +320,7 @@ app.use('/api/agente', crearRouterAgente());
 app.use('/api/v1', crearRouterApi());
 // Send (beta): Direct Send de Meta. Solo admin o clientes que el admin habilite.
 app.use('/api/direct-send', crearRouterDirectSend({ clienteActual }));
+app.use('/api/captura-qr', crearRouterCapturaQr({ clienteActual }));
 
 // ==================== LLAVES DE LA API PÚBLICA ====================
 //
@@ -418,6 +420,7 @@ app.get('/api/config', (req, res) => {
       estado: cliente.estado,
       es_admin: Boolean(cliente.es_admin),
       direct_send: Boolean(cliente.es_admin || cliente.direct_send_habilitado),
+      captura_qr: Boolean(cliente.es_admin || cliente.qr_contactos_habilitado),
     },
     // Estricto (sin el fallback al .env global que tiene whatsapp.js para
     // desarrollo local) — acá nos interesa si ESTE cliente ya conectó.
@@ -1678,6 +1681,7 @@ function serializarClienteIndependiente(cliente) {
     phone_number_id: cliente.phone_number_id,
     creditos: cliente.creditos,
     direct_send_habilitado: Boolean(cliente.direct_send_habilitado),
+    qr_contactos_habilitado: Boolean(cliente.qr_contactos_habilitado),
     plan_id: cliente.plan_id || null,
     plan_nombre: plan?.nombre || null,
     plan_mensajes_mes: plan?.mensajes_mes || null,
@@ -1711,6 +1715,16 @@ app.post('/api/admin/clientes-independientes/:id/enlace-clave', (req, res) => {
     .run(hashToken(token), Date.now() + HORAS_ENLACE_CLAVE * 3600_000, cliente.id);
   // El token va en el fragmento (#): no queda en los registros de Nginx.
   res.json({ ruta: `/restablecer.html#${token}`, email: cliente.email, horas: HORAS_ENLACE_CLAVE });
+});
+
+/** Activa o desactiva "Capturar contactos" (QR) para una empresa independiente. */
+app.patch('/api/admin/clientes-independientes/:id/captura-qr', (req, res) => {
+  if (!clienteActual(req).es_admin) return res.status(403).json({ error: 'No tienes permiso para esto' });
+  const objetivo = db.prepare('SELECT * FROM clientes WHERE id = ?').get(req.params.id);
+  if (!objetivo || !esClienteIndependiente(objetivo)) return res.status(404).json({ error: 'Cliente no encontrado' });
+  const habilitado = req.body?.habilitado ? 1 : 0;
+  db.prepare('UPDATE clientes SET qr_contactos_habilitado = ? WHERE id = ?').run(habilitado, objetivo.id);
+  res.json({ ok: true, qr_contactos_habilitado: Boolean(habilitado) });
 });
 
 app.patch('/api/admin/clientes-independientes/:id/direct-send', (req, res) => {
